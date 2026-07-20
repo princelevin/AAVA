@@ -205,7 +205,7 @@ export default function Home() {
             <button
               key={item.id}
               className={view === item.id ? "nav-item active" : "nav-item"}
-              onClick={() => setView(item.id)}
+              onClick={() => item.id === "storefront" ? router.push("/shop") : setView(item.id)}
             >
               <span aria-hidden="true">{item.icon}</span>
               {item.label}
