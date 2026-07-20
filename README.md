@@ -57,10 +57,27 @@ The app runs at `http://localhost:3000`.
 
 ## Server routes
 
+- `POST /api/products/intake` — accepts authenticated multipart photo and voice-note uploads, creates a draft product, and queues background AI analysis.
+- `GET /api/products/intake?jobId=...` — returns the authenticated merchant's analysis-job status.
 - `POST /api/ai/transcribe` — converts a recorded voice note to text with Whisper.
 - `POST /api/ai/analyze` — sends up to six photos plus seller context to the Responses API and returns a strict product schema.
 - `POST /api/ai/generate-image` — creates a vertical catalog image and stores it in Supabase Storage when configured.
 - `POST /api/products` — saves a product for the authenticated seller through Supabase Row Level Security.
+
+### Product intake request
+
+Send `multipart/form-data` with 1–6 `photos`, one `voiceNote`, and optional `sellerContext`. Use an `Idempotency-Key` header when retrying the same upload. A successful request returns HTTP `202` with the draft product ID and analysis-job ID.
+
+```bash
+curl -X POST http://localhost:3000/api/products/intake \
+  -H 'Idempotency-Key: product-upload-001' \
+  -F 'photos=@front.jpg' \
+  -F 'photos=@border-detail.jpg' \
+  -F 'voiceNote=@merchant-note.webm' \
+  -F 'sellerContext=Festive saree sourced for the Diwali collection'
+```
+
+The background task downloads the new private files, transcribes the voice note, runs product analysis, writes normalized analysis/listing/pricing versions, updates the product snapshot, and marks the job `completed` or `failed`.
 
 All OpenAI operations are centralized in `lib/openai/aava.ts`. It exposes typed helpers for product analysis, pricing, listing copy, catalog image generation, generated-image fidelity checks, Whisper transcription, and natural-language product search. Keep this module in server code only.
 

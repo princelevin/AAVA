@@ -13,6 +13,8 @@ The schema separates the current product snapshot from versioned AI work. This l
 | `product_listing_versions` | Versioned AI-generated title, description, caption, hashtags, alt text, and catalog-image prompt. |
 | `product_price_versions` | Versioned AI price ranges, recommendations, merchant overrides, rationale, and confidence. |
 | `merchant_content_reviews` | Append-only approvals and rejections, including timestamp, reviewer, feedback, and field-level feedback. |
+| `product_voice_notes` | Private merchant voice-note metadata, transcript, model, and transcription status. |
+| `product_ingestion_jobs` | Durable queued/running/completed/failed state for asynchronous product analysis. |
 
 `product_review_queue` combines every pending analysis, listing, price, and generated image into one seller-scoped view.
 
@@ -61,6 +63,7 @@ The insert trigger updates the target's current review status. Review rows thems
 ## Storage
 
 - `product-media` is private and stores originals plus generated drafts under `<seller-id>/<product-id>/...`.
+- `product-audio` is private and stores merchant voice notes under `<seller-id>/<product-id>/...`.
 - `storefront-media` is public and should receive only approved assets during the explicit publish operation.
 - Database rows store paths and searchable metadata, not image bytes.
 
