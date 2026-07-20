@@ -54,7 +54,7 @@ export default function ProductWorkflowPage() {
           <article className={completed ? "ready" : ""}><span>03</span><div><strong>Review and position</strong><small>Choose pricing, images and listing copy</small></div></article>
           <article><span>04</span><div><strong>Publish</strong><small>Approve assets, assign SKU and go live</small></div></article>
         </div>
-        <div className="workflow-actions">{failed ? <Link href="/products/new" className="capture-submit"><span>TRY A NEW CAPTURE</span><i>→</i></Link> : completed ? <button className="capture-submit"><span>REVIEW THE DRAFT</span><i>→</i></button> : <span className="workflow-wait"><i /> This usually takes less than a minute</span>}<Link href="/">Back to dashboard</Link></div>
+        <div className="workflow-actions">{failed ? <Link href="/products/new" className="capture-submit"><span>TRY A NEW CAPTURE</span><i>→</i></Link> : completed ? <span className="workflow-wait"><i /> Draft ready for the review workspace</span> : <span className="workflow-wait"><i /> This usually takes less than a minute</span>}<Link href="/">Back to dashboard</Link></div>
         <small className="workflow-id">Product {params.productId}</small>
       </section>
     </main>
