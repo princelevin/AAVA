@@ -29,14 +29,22 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 
 `.env.local` is ignored by Git. Keep the OpenAI and Supabase service-role keys server-only.
 
-## Existing Supabase resources
+## Supabase resources
 
-Aava does not create or migrate the database. Runtime operations use only:
+The product workflow uses the existing tables:
 
 - `products` for lifecycle state, pricing, `truth_record`, and `text_assets`
 - `product_images` for original and generated images
 - `approvals` for merchant decisions and review checklists
 - `agent_tasks` for background processing state and results
+
+Commerce analytics adds:
+
+- `product_visits` for storefront product views
+- `enquiries` for WhatsApp and other customer contact intent
+- `orders` for paid/completed sales and revenue
+
+Apply `supabase/migrations/202607210001_add_commerce_analytics.sql` once in the Supabase SQL editor. The migration is idempotent and adds Maanvi demo activity for the current month—300 product visits, 18 enquiries, and ₹42,000 in completed revenue—only when an existing published `demo` product is available. It never creates placeholder products.
 
 Storage uses `product-images`, `generated-assets`, and `audio`.
 

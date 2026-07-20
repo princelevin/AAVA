@@ -256,13 +256,20 @@ export default function CaptureProductPage() {
       return;
     }
 
+    if (!window.isSecureContext && window.location.hostname !== "localhost") {
+      setError("Voice recording needs a secure HTTPS connection. Open Aava over HTTPS and try again.");
+      return;
+    }
+
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setError("Voice recording is not available in this browser. Type the product details instead.");
       return;
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
+      });
       streamRef.current = stream;
       const preferredMimeType = preferredRecordingMimeType();
       const recorder = preferredMimeType ? new MediaRecorder(stream, { mimeType: preferredMimeType }) : new MediaRecorder(stream);
@@ -276,6 +283,12 @@ export default function CaptureProductPage() {
         const recorderMimeType = recorder.mimeType || chunksRef.current[0]?.type || preferredMimeType || "audio/webm";
         const mimeType = normalizeAudioMimeType(recorderMimeType);
         const blob = new Blob(chunksRef.current, { type: recorderMimeType });
+        if (!blob.size) {
+          stream.getTracks().forEach((track) => track.stop());
+          streamRef.current = null;
+          setError("The recording was empty. Keep the page open and try the voice note again.");
+          return;
+        }
         const file = new File([blob], recordingFilename(mimeType), { type: mimeType });
         if (voiceUrl) URL.revokeObjectURL(voiceUrl);
         setVoiceNote(file);
@@ -290,7 +303,8 @@ export default function CaptureProductPage() {
       setVoiceNote(null);
       setVoiceUrl("");
       recordingActiveRef.current = true;
-      recorder.start();
+      // Emitting small chunks is more reliable on mobile Safari and Chrome.
+      recorder.start(1_000);
       setRecording(true);
       startLiveCaptions();
     } catch {
@@ -418,8 +432,8 @@ export default function CaptureProductPage() {
             <span className="photo-count">{previews.length} / {MAX_PHOTOS}</span>
           </div>
 
-          <input ref={uploadRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={handleFiles} />
-          <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={handleFiles} />
+          <input ref={uploadRef} type="file" accept="image/*" multiple hidden onChange={handleFiles} aria-label="Choose product photos from your camera roll" />
+          <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={handleFiles} aria-label="Take a product photo with the rear camera" />
 
           {previews.length === 0 ? (
             <div

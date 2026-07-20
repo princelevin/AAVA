@@ -19,6 +19,7 @@ type Product = {
   id: string;
   title: string;
   shortDescription?: string | null;
+  description?: string | null;
   category?: string | null;
   fabric?: string | null;
   color?: string | null;
@@ -77,6 +78,7 @@ export default function ShopPage() {
   const [error, setError] = useState("");
   const [sort, setSort] = useState<"recommended" | "low" | "high">("recommended");
   const [reloadKey, setReloadKey] = useState(0);
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -137,6 +139,37 @@ export default function ShopPage() {
     window.history.replaceState(null, "", `/shop${suffix}`);
   }
 
+  function sessionId() {
+    const storageKey = "aava-storefront-session";
+    const existing = window.localStorage.getItem(storageKey);
+    if (existing) return existing;
+    const created = crypto.randomUUID();
+    window.localStorage.setItem(storageKey, created);
+    return created;
+  }
+
+  function openProduct(product: Product) {
+    setSelectedProduct(product);
+    const image = product.images.find((item) => item.type === "catalog") ?? product.images[0];
+    void fetch(`/api/storefront/products/${product.id}/visit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: sessionId(), source: activeQuery ? "search" : "storefront", imageType: image?.type }),
+      keepalive: true,
+    });
+  }
+
+  function enquire(product: Product) {
+    const message = `Hello ${product.seller?.businessName ?? merchantIdentity.boutiqueName}, I am interested in ${product.title} (${money(Number(product.price), product.currency)}). Is it available?`;
+    void fetch(`/api/storefront/products/${product.id}/enquiry`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: sessionId(), channel: "whatsapp", message }),
+      keepalive: true,
+    });
+    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
+  }
+
   const store = data?.storefront ?? null;
   return (
     <main className="customer-shop">
@@ -178,19 +211,20 @@ export default function ShopPage() {
         {error && <div className="shop-error" role="alert"><span>!</span><div><strong>The collection paused for a moment.</strong><p>{error}</p></div><button onClick={() => setReloadKey((value) => value + 1)}>Try again</button></div>}
         {loading && <div className="shop-product-grid" aria-label="Loading products">{Array.from({ length: 6 }).map((_, index) => <div className="shop-card-skeleton" key={index}><span /><i /><i /></div>)}</div>}
         {!loading && !error && products.length === 0 && <div className="empty-collection"><span>◇</span><h3>No pieces match just yet.</h3><p>Try a wider budget, another colour, or browse the full collection.</p><button onClick={clearSearch}>View all products</button></div>}
-        {!loading && !error && products.length > 0 && <div className="shop-product-grid">{products.map((product, index) => <ProductCard product={product} index={index} key={product.id} />)}</div>}
+        {!loading && !error && products.length > 0 && <div className="shop-product-grid">{products.map((product, index) => <ProductCard product={product} index={index} onOpen={openProduct} key={product.id} />)}</div>}
       </section>
 
       <section className="shop-promise" id="story"><p>THE AAVA PROMISE</p><h2>Independent sellers.<br />Pieces with a point of view.</h2><div><span>01 <b>AI-curated discovery</b></span><span>02 <b>True-to-product images</b></span><span>03 <b>Direct from small sellers</b></span></div></section>
       <footer className="customer-shop-footer"><Brand storefront={store} /><p>Every purchase supports an independent Indian fashion business.</p><span>© 2026 Aava</span></footer>
+      {selectedProduct && <ProductDialog product={selectedProduct} onClose={() => setSelectedProduct(null)} onEnquire={() => enquire(selectedProduct)} />}
     </main>
   );
 }
 
-function ProductCard({ product, index }: { product: Product; index: number }) {
+function ProductCard({ product, index, onOpen }: { product: Product; index: number; onOpen: (product: Product) => void }) {
   const image = product.images.find((item) => item.type === "catalog") ?? product.images[0];
   return (
-    <article className="customer-product-card" style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}>
+    <button type="button" className="customer-product-card" onClick={() => onOpen(product)} style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }} aria-label={`View ${product.title}`}>
       <div className="customer-product-image">
         {image ? <img src={image.url} alt={image.altText ?? product.title} /> : <div className="no-product-image"><span>आ</span><small>Image being prepared</small></div>}
         <span className="product-category">{titleCase(product.category)}</span>
@@ -202,6 +236,18 @@ function ProductCard({ product, index }: { product: Product; index: number }) {
         <span>{[product.fabric, product.color].filter(Boolean).join(" · ") || titleCase(product.category)}</span>
         {product.searchReason && <p className="match-reason"><i>✦</i>{product.searchReason}</p>}
       </div>
-    </article>
+    </button>
   );
+}
+
+function ProductDialog({ product, onClose, onEnquire }: { product: Product; onClose: () => void; onEnquire: () => void }) {
+  const image = product.images.find((item) => item.type === "catalog") ?? product.images[0];
+  return <div className="storefront-product-modal" role="dialog" aria-modal="true" aria-labelledby="storefront-product-title">
+    <button className="storefront-product-backdrop" onClick={onClose} aria-label="Close product details" />
+    <section>
+      <button className="storefront-product-close" onClick={onClose} aria-label="Close product details">×</button>
+      <div className="storefront-product-detail-image">{image ? <img src={image.url} alt={image.altText ?? product.title} /> : <div className="no-product-image"><span>आ</span><small>Image being prepared</small></div>}</div>
+      <div className="storefront-product-detail-copy"><p>{product.seller?.businessName ?? merchantIdentity.boutiqueName}</p><h2 id="storefront-product-title">{product.title}</h2><strong>{money(Number(product.price), product.currency)}</strong><span>{[product.fabric, product.color, titleCase(product.category)].filter(Boolean).join(" · ")}</span><p>{product.description || product.shortDescription || "Ask Maanvi for fabric, sizing, and delivery details."}</p><button onClick={onEnquire}>◉ Enquire on WhatsApp</button><small>This enquiry helps Maanvi understand which products customers want.</small></div>
+    </section>
+  </div>;
 }

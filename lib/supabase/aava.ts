@@ -9,6 +9,9 @@ export const AAVA_TABLES = {
   images: "product_images",
   approvals: "approvals",
   tasks: "agent_tasks",
+  visits: "product_visits",
+  enquiries: "enquiries",
+  orders: "orders",
 } as const;
 
 export const AAVA_BUCKETS = {

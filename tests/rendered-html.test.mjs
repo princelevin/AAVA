@@ -20,9 +20,27 @@ test("server-renders the Aava merchant application", async () => {
   const html = await response.text();
   assert.match(html, /<title>Aava — Your autonomous commerce saathi<\/title>/i);
   assert.match(html, /Namaste, Manvitha/i);
-  assert.match(html, /Maanvi is quietly growing/i);
-  assert.match(html, /class="app-shell"/i);
+  assert.match(html, /Your real catalog/i);
+  assert.match(html, /class="dashboard-shell"/i);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape/i);
+});
+
+test("uses real Supabase catalog and commerce analytics records", async () => {
+  const files = [
+    "../app/api/dashboard/route.ts",
+    "../app/api/growth/route.ts",
+    "../app/api/storefront/products/[productId]/visit/route.ts",
+    "../app/api/storefront/products/[productId]/enquiry/route.ts",
+    "../app/api/products/[productId]/orders/route.ts",
+    "../supabase/migrations/202607210001_add_commerce_analytics.sql",
+  ];
+  const source = (await Promise.all(files.map((file) => readFile(new URL(file, import.meta.url), "utf8")))).join("\n");
+  assert.match(source, /product_visits/);
+  assert.match(source, /enquiries/);
+  assert.match(source, /orders/);
+  assert.match(source, /generate_series\(1, 300\)/);
+  assert.match(source, /generate_series\(1, 18\)/);
+  assert.doesNotMatch(source, /Neelam Handloom Saree|Gul Festive Lehenga|Store visits<\/p><strong>1,284/);
 });
 
 test("keeps Supabase operations scoped to the supplied schema", async () => {

@@ -14,31 +14,8 @@ type GrowthData = {
   signals: { priceBuckets: Record<string, number>; categories: Array<{ category: string; count: number }>; lifestyleCoverage: number; campaignCoverage: number; engagement: { catalog: number; lifestyle: number } | null };
   plan: GrowthPlan | null;
   analysedAt?: string | null;
+  analyticsNote?: string | null;
   error?: string;
-};
-
-const demoPlan: GrowthPlan = {
-  headline: "The next ₹32,400 is hiding in your assortment—not in more discounting.",
-  summary: "Your storefront is attracting interest, but the catalog has a gap in accessible occasionwear. A tighter price ladder and more lifestyle coverage can turn more browsers into enquiries.",
-  gap_amount: 32_400,
-  gap_percent: 76,
-  levers: [
-    { title: "Fill the ₹800–₹1,200 gap", action: "Add 3 versatile kurtis or everyday sets in the ₹800–₹1,200 range this month.", why: "Only one current product gives budget-conscious shoppers an entry point into your collection.", expected_impact: "+₹9k–₹14k potential", priority: "high", metric_to_watch: "Enquiries by price band", evidence: "catalog_signal" },
-    { title: "Lead with lifestyle imagery", action: "Create lifestyle images for the 5 products that currently have catalog-only presentation.", why: "Your lifestyle images receive 40% more engagement than catalog-only images this month.", expected_impact: "+8–12% enquiry rate", priority: "high", metric_to_watch: "Image engagement", evidence: "merchant_data" },
-    { title: "Build a wedding-ready edit", action: "Group 4 premium pieces into a wedding guest collection and share it twice this week.", why: "Wedding and festive pieces make up your highest-value price band but are not merchandised together.", expected_impact: "+₹7k–₹11k potential", priority: "medium", metric_to_watch: "Collection enquiries", evidence: "catalog_signal" },
-  ],
-  weekly_focus: ["Publish one ₹800–₹1,200 product by Wednesday", "Add lifestyle imagery to your top two viewed products", "Share one wedding edit on Instagram and WhatsApp"],
-};
-
-const demoData: GrowthData = {
-  metrics: { productsListed: 12, drafts: 3, revenue: 42_600, orders: 18, averageOrderValue: 2_367, storefrontViews: 1_284, enquiries: 38, enquiryRate: .0296, analyticsAvailable: true },
-  target: 75_000,
-  gap: 32_400,
-  history: [
-    { date: "2026-07-01", revenue: 2200, orders: 1 }, { date: "2026-07-03", revenue: 4600, orders: 2 }, { date: "2026-07-05", revenue: 1800, orders: 1 }, { date: "2026-07-07", revenue: 6100, orders: 3 }, { date: "2026-07-09", revenue: 3200, orders: 1 }, { date: "2026-07-11", revenue: 7900, orders: 3 }, { date: "2026-07-13", revenue: 4500, orders: 2 }, { date: "2026-07-15", revenue: 2500, orders: 1 }, { date: "2026-07-17", revenue: 5800, orders: 2 }, { date: "2026-07-19", revenue: 4000, orders: 2 }],
-  signals: { priceBuckets: { under_800: 1, from_800_to_1200: 1, from_1200_to_2000: 5, over_2000: 5 }, categories: [{ category: "saree", count: 5 }, { category: "kurta set", count: 4 }, { category: "lehenga", count: 3 }], lifestyleCoverage: .58, campaignCoverage: .42, engagement: { catalog: 250, lifestyle: 350 } },
-  plan: demoPlan,
-  analysedAt: new Date().toISOString(),
 };
 
 function money(value: number) {
@@ -48,7 +25,7 @@ function money(value: number) {
 export default function GrowthDashboardPage() {
   const [data, setData] = useState<GrowthData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [demo, setDemo] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [targetOpen, setTargetOpen] = useState(false);
   const [targetInput, setTargetInput] = useState("75000");
   const [analysing, setAnalysing] = useState(false);
@@ -57,6 +34,7 @@ export default function GrowthDashboardPage() {
   useEffect(() => {
     let active = true;
     async function load() {
+      setError("");
       try {
         const response = await fetch("/api/growth", { cache: "no-store" });
         const result = await response.json() as GrowthData;
@@ -65,11 +43,9 @@ export default function GrowthDashboardPage() {
           setData(result);
           setTargetInput(String(Math.round(result.target)));
         }
-      } catch {
+      } catch (caught) {
         if (active) {
-          setData(demoData);
-          setTargetInput(String(demoData.target));
-          setDemo(true);
+          setError(caught instanceof Error ? caught.message : "Growth metrics are not available.");
         }
       } finally {
         if (active) setLoading(false);
@@ -77,7 +53,7 @@ export default function GrowthDashboardPage() {
     }
     void load();
     return () => { active = false; };
-  }, []);
+  }, [reloadKey]);
 
   async function analyseTarget() {
     const target = Number(targetInput);
@@ -88,17 +64,10 @@ export default function GrowthDashboardPage() {
     setAnalysing(true);
     setError("");
     try {
-      if (demo) {
-        await new Promise((resolve) => window.setTimeout(resolve, 1_500));
-        const currentRevenue = demoData.metrics.revenue;
-        const gap = Math.max(0, target - currentRevenue);
-        setData({ ...demoData, target, gap, plan: { ...demoPlan, gap_amount: gap, gap_percent: currentRevenue ? Math.round((gap / currentRevenue) * 100) : 100, headline: gap === 0 ? "You’re already beyond this target. Let’s protect the momentum." : `Your clearest route to the next ${money(gap)} starts with the catalog.` } });
-      } else {
-        const response = await fetch("/api/growth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ revenueTarget: target }) });
-        const result = await response.json() as GrowthData;
-        if (!response.ok || !result.plan) throw new Error(result.error ?? "Aava could not prepare a growth plan.");
-        setData(result);
-      }
+      const response = await fetch("/api/growth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ revenueTarget: target }) });
+      const result = await response.json() as GrowthData;
+      if (!response.ok || !result.plan) throw new Error(result.error ?? "Aava could not prepare a growth plan.");
+      setData(result);
       setTargetOpen(false);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Aava could not prepare a growth plan.");
@@ -107,11 +76,13 @@ export default function GrowthDashboardPage() {
     }
   }
 
-  if (loading || !data) return <GrowthLoading />;
+  if (loading) return <GrowthLoading />;
+  if (!data) return <GrowthError message={error || "Growth metrics are not available."} onRetry={() => { setError(""); setLoading(true); setReloadKey((value) => value + 1); }} />;
   const progress = data.target > 0 ? Math.min(100, Math.round((data.metrics.revenue / data.target) * 100)) : 0;
   const maxRevenue = Math.max(...data.history.map((row) => row.revenue), 1);
   const totalBucketProducts = Math.max(Object.values(data.signals.priceBuckets).reduce((sum, value) => sum + value, 0), 1);
   const lifestyleLift = data.signals.engagement && data.signals.engagement.catalog > 0 ? Math.round(((data.signals.engagement.lifestyle / data.signals.engagement.catalog) - 1) * 100) : null;
+  const monthShort = new Intl.DateTimeFormat("en-IN", { month: "short" }).format(new Date()).toUpperCase();
 
   return (
     <div className="growth-app">
@@ -123,21 +94,24 @@ export default function GrowthDashboardPage() {
       </aside>
 
       <main className="growth-main">
-        <header className="growth-topbar"><div><span>GROWTH OPERATOR</span>{demo && <b>PREVIEW DATA</b>}</div><div><button>July 2026⌄</button><Link href="/products/new">＋ Add product</Link></div></header>
+        <header className="growth-topbar"><div><span>GROWTH OPERATOR</span>{!data.metrics.analyticsAvailable && <b>ANALYTICS SETUP NEEDED</b>}</div><div><button>{new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" }).format(new Date())}</button><Link href="/products/new">＋ Add product</Link></div></header>
         <div className="growth-content">
           <section className="growth-title"><div><p>YOUR MONTH IN MOTION</p><h1>Grow with intention,<br /><em>not guesswork.</em></h1><span>Aava turns your catalog and performance signals into a practical weekly plan.</span></div><button onClick={() => setTargetOpen(true)}><span>◎</span><div><small>MONTHLY TARGET</small><strong>{money(data.target)}</strong></div><i>✎</i></button></section>
 
           <section className="growth-metrics">
             <MetricCard icon="▦" label="Products listed" value={String(data.metrics.productsListed)} detail={`${data.metrics.drafts} drafts waiting`} accent="violet" />
-            <MetricCard icon="₹" label="Revenue this month" value={money(data.metrics.revenue)} detail={data.metrics.analyticsAvailable ? `${data.metrics.orders} completed orders` : "Connect order data to track"} accent="gold" />
-            <MetricCard icon="↗" label="Average order value" value={money(data.metrics.averageOrderValue)} detail={data.metrics.orders ? "Revenue ÷ completed orders" : "No completed orders yet"} accent="green" />
+            <MetricCard icon="◎" label="Storefront visits" value={String(data.metrics.storefrontViews)} detail="Product views this month" accent="violet" />
+            <MetricCard icon="◉" label="Enquiries" value={String(data.metrics.enquiries)} detail={data.metrics.storefrontViews ? `${(data.metrics.enquiryRate * 100).toFixed(1)}% of visits` : "This month"} accent="green" />
+            <MetricCard icon="₹" label="Revenue this month" value={money(data.metrics.revenue)} detail={data.metrics.analyticsAvailable ? "Paid and completed orders" : data.analyticsNote ?? "Analytics setup needed"} accent="gold" />
+            <MetricCard icon="✓" label="Completed orders" value={String(data.metrics.orders)} detail="Paid or fulfilled this month" accent="green" />
+            <MetricCard icon="↗" label="Average order value" value={money(data.metrics.averageOrderValue)} detail={data.metrics.orders ? "Revenue ÷ completed orders" : "No completed orders yet"} accent="gold" />
           </section>
 
           <section className="growth-overview-grid">
             <article className="revenue-chart-card">
               <header><div><p>REVENUE RHYTHM</p><h2>{money(data.metrics.revenue)} <small>month to date</small></h2></div><span><i /> Daily revenue</span></header>
               <div className="revenue-chart">{data.history.length ? data.history.map((row, index) => <div className="revenue-bar-wrap" key={`${row.date}-${index}`}><span className="revenue-bar" style={{ height: `${Math.max(5, (row.revenue / maxRevenue) * 100)}%` }}><i>{money(row.revenue)}</i></span><small>{new Date(`${row.date}T00:00:00`).getDate()}</small></div>) : Array.from({ length: 10 }).map((_, index) => <div className="revenue-bar-wrap empty" key={index}><span className="revenue-bar" style={{ height: "4%" }} /><small>{index * 2 + 1}</small></div>)}</div>
-              <footer><span>1 JUL</span><i /><span>NOW</span></footer>
+              <footer><span>1 {monthShort}</span><i /><span>NOW</span></footer>
             </article>
             <article className="target-progress-card">
               <p>TARGET PROGRESS</p><div className="growth-ring" style={{ "--progress": `${progress * 3.6}deg` } as React.CSSProperties}><span><strong>{progress}%</strong><small>achieved</small></span></div><div className="target-numbers"><span><small>REVENUE</small><strong>{money(data.metrics.revenue)}</strong></span><i /><span><small>GAP TO CLOSE</small><strong>{money(data.gap)}</strong></span></div><button onClick={() => setTargetOpen(true)}>Adjust target</button>
@@ -172,4 +146,8 @@ function LeverCard({ lever, index }: { lever: Lever; index: number }) {
 
 function GrowthLoading() {
   return <div className="growth-loading"><span>आ</span><p>Aava is reading your growth signals…</p><i /></div>;
+}
+
+function GrowthError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return <div className="workflow-error-page"><span>!</span><p className="capture-kicker"><i />GROWTH DATA</p><h1>The dashboard could not load.</h1><p>{message}</p><div><Link href="/">← Back home</Link><button className="primary" onClick={onRetry}>Try again</button></div></div>;
 }
