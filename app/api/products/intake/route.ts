@@ -1,4 +1,5 @@
 import { after, NextResponse } from "next/server";
+import { AAVA_AUDIO_MIME_TYPES, normalizeAudioMimeType } from "@/lib/audio";
 import { isMerchantLanguage } from "@/lib/language";
 import { runProductAnalysisJob, type ProductAnalysisJob } from "@/lib/products/analyse-product-job";
 import { AAVA_BUCKETS, AAVA_TABLES, asRecord, businessIdFromRequest, publicObjectUrl, requireAavaAdmin } from "@/lib/supabase/aava";
@@ -10,7 +11,6 @@ const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 80 * 1024 * 1024;
 const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-const AUDIO_TYPES = new Set(["audio/m4a", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-m4a", "audio/x-wav", "audio/webm", "video/webm"]);
 const EXTENSIONS: Record<string, string> = {
   "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
   "audio/m4a": "m4a", "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/wav": "wav",
@@ -65,11 +65,12 @@ export async function POST(request: Request) {
     if (!isMerchantLanguage(language)) return apiError("Choose English or Telugu for this product note.", 400);
     if (photos.length === 0 || photos.length > MAX_PHOTOS) return apiError(`Upload between 1 and ${MAX_PHOTOS} product photos.`, 400);
     const hasVoiceNote = voiceNote instanceof File && voiceNote.size > 0;
+    const voiceMimeType = hasVoiceNote ? normalizeAudioMimeType(voiceNote.type) : undefined;
     if (!hasVoiceNote && !sellerContext) return apiError("Add a voice note or editable transcript.", 400);
     for (const photo of photos) {
       if (!PHOTO_TYPES.has(photo.type) || photo.size === 0 || photo.size > MAX_PHOTO_BYTES) return apiError(`Unsupported product photo: ${photo.name}. Use JPG, PNG or WebP under 15 MB.`, 400);
     }
-    if (hasVoiceNote && (!AUDIO_TYPES.has(voiceNote.type) || voiceNote.size > MAX_AUDIO_BYTES)) return apiError("Use an M4A, MP3, WAV or WebM voice note under 25 MB.", 400);
+    if (hasVoiceNote && (!voiceMimeType || !AAVA_AUDIO_MIME_TYPES.has(voiceMimeType) || voiceNote.size > MAX_AUDIO_BYTES)) return apiError("Use an M4A, MP3, WAV or WebM voice note under 25 MB.", 400);
     const totalBytes = photos.reduce((sum, photo) => sum + photo.size, hasVoiceNote ? voiceNote.size : 0);
     if (totalBytes > MAX_TOTAL_BYTES) return apiError("The combined upload must be smaller than 80 MB.", 413);
 
@@ -100,12 +101,12 @@ export async function POST(request: Request) {
     if (imageError) throw imageError;
 
     let voiceFile: ProductAnalysisJob["voiceFile"];
-    if (hasVoiceNote) {
-      const path = `${businessId}/${product.id}/${crypto.randomUUID()}.${EXTENSIONS[voiceNote.type]}`;
-      const { error } = await supabase.storage.from(AAVA_BUCKETS.audio).upload(path, new Uint8Array(await voiceNote.arrayBuffer()), { contentType: voiceNote.type, cacheControl: "3600", upsert: false });
+    if (hasVoiceNote && voiceMimeType) {
+      const path = `${businessId}/${product.id}/${crypto.randomUUID()}.${EXTENSIONS[voiceMimeType]}`;
+      const { error } = await supabase.storage.from(AAVA_BUCKETS.audio).upload(path, new Uint8Array(await voiceNote.arrayBuffer()), { contentType: voiceMimeType, cacheControl: "3600", upsert: false });
       if (error) throw error;
       uploaded.push({ bucket: AAVA_BUCKETS.audio, path });
-      voiceFile = { path, mimeType: voiceNote.type };
+      voiceFile = { path, mimeType: voiceMimeType };
     }
 
     const taskResult = { idempotency_key: idempotencyKey, business_id: businessId, photo_paths: photoFiles, audio_path: voiceFile?.path ?? null, audio_mime_type: voiceFile?.mimeType ?? null, language, seller_context: sellerContext || null };

@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
+import { normalizeAudioMimeType, preferredRecordingMimeType } from "@/lib/audio";
 import { clearCaptureDraft, readCaptureDraft, saveCaptureDraft } from "@/lib/client/capture-draft";
 import { merchantLanguages, type MerchantLanguage } from "@/lib/language";
 
@@ -263,7 +264,8 @@ export default function CaptureProductPage() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
-      const recorder = new MediaRecorder(stream);
+      const preferredMimeType = preferredRecordingMimeType();
+      const recorder = preferredMimeType ? new MediaRecorder(stream, { mimeType: preferredMimeType }) : new MediaRecorder(stream);
       recorderRef.current = recorder;
       chunksRef.current = [];
       transcriptBeforeRecordingRef.current = description.trim();
@@ -271,8 +273,9 @@ export default function CaptureProductPage() {
         if (event.data.size) chunksRef.current.push(event.data);
       };
       recorder.onstop = () => {
-        const mimeType = recorder.mimeType || "audio/webm";
-        const blob = new Blob(chunksRef.current, { type: mimeType });
+        const recorderMimeType = recorder.mimeType || chunksRef.current[0]?.type || preferredMimeType || "audio/webm";
+        const mimeType = normalizeAudioMimeType(recorderMimeType);
+        const blob = new Blob(chunksRef.current, { type: recorderMimeType });
         const file = new File([blob], recordingFilename(mimeType), { type: mimeType });
         if (voiceUrl) URL.revokeObjectURL(voiceUrl);
         setVoiceNote(file);

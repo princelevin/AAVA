@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
+import { AAVA_AUDIO_MIME_TYPES, normalizeAudioMimeType } from "@/lib/audio";
 import { isMerchantLanguage } from "@/lib/language";
 import { transcribeMerchantAudio } from "@/lib/openai/aava";
 
 export const runtime = "nodejs";
 
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
-const AUDIO_TYPES = new Set(["audio/m4a", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-m4a", "audio/x-wav", "audio/webm", "video/webm"]);
 
 export async function POST(request: Request) {
   try {
@@ -24,11 +24,15 @@ export async function POST(request: Request) {
     if (audio.size > MAX_AUDIO_BYTES) {
       return NextResponse.json({ error: "Voice recordings must be smaller than 25 MB." }, { status: 400 });
     }
-    if (!AUDIO_TYPES.has(audio.type)) {
+    const audioMimeType = normalizeAudioMimeType(audio.type);
+    if (!AAVA_AUDIO_MIME_TYPES.has(audioMimeType)) {
       return NextResponse.json({ error: "Use an M4A, MP3, WAV or WebM voice recording." }, { status: 400 });
     }
 
-    const transcript = await transcribeMerchantAudio({ audio, language });
+    const normalizedAudio = audioMimeType === audio.type
+      ? audio
+      : new File([audio], audio.name, { type: audioMimeType, lastModified: audio.lastModified });
+    const transcript = await transcribeMerchantAudio({ audio: normalizedAudio, language });
 
     return NextResponse.json(transcript);
   } catch (error) {

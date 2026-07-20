@@ -68,3 +68,17 @@ test("keeps Telugu voice notes in the transcription pipeline", async () => {
   assert.match(source, /తెలుగు/);
   assert.doesNotMatch(source, /audio\.translations\.create/);
 });
+
+test("accepts browser recorder MIME types that include codec parameters", async () => {
+  const files = [
+    "../lib/audio.ts",
+    "../app/api/ai/transcribe/route.ts",
+    "../app/api/products/intake/route.ts",
+    "../app/products/new/page.tsx",
+  ];
+  const source = (await Promise.all(files.map((file) => readFile(new URL(file, import.meta.url), "utf8")))).join("\n");
+  assert.match(source, /split\(";", 1\)/);
+  assert.match(source, /normalizeAudioMimeType\(audio\.type\)/);
+  assert.match(source, /normalizeAudioMimeType\(voiceNote\.type\)/);
+  assert.match(source, /audio\/webm;codecs=opus/);
+});
