@@ -48,6 +48,7 @@ export async function POST(request: Request) {
     const prompt = [
       "You are Aava, an expert commerce operator for small Indian fashion sellers.",
       "Inspect the supplied product photos carefully. Identify only details visible in the photos or explicitly provided by the seller.",
+      "Return a detailed structured understanding covering all visible colors, fabric, occasion, style, pattern, weave, embellishments, silhouette and safe care guidance. Use null for details that cannot be verified and lower the relevant confidence score instead of guessing.",
       "Write warm, premium, accurate ecommerce copy in Indian English. Never invent a weave, artisan, region, fabric composition, or certification.",
       "Suggest a price range in INR. Treat it as a recommendation, not a verified market valuation, and explain the visible cues and seller context used.",
       "Create a catalog-image prompt that preserves the exact garment, color, embroidery, print, border, and silhouette while improving the background and lighting.",

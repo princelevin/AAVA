@@ -61,6 +61,18 @@ The app runs at `http://localhost:3000`.
 - `POST /api/ai/generate-image` — creates a vertical catalog image and stores it in Supabase Storage when configured.
 - `POST /api/products` — saves a product for the authenticated seller through Supabase Row Level Security.
 
+## Product data model
+
+The Supabase schema keeps `products` as the current storefront snapshot and stores AI work in append-only versions:
+
+- `product_ai_analyses` for fabric, colors, occasion, style, pattern, weave, embellishments, confidence, and raw model output.
+- `product_listing_versions` for generated titles, descriptions, captions, hashtags, alt text, and image prompts.
+- `product_price_versions` for AI price ranges, recommendations, merchant overrides, rationale, and confidence.
+- `product_media` for original and generated image metadata, with bytes stored in Supabase Storage.
+- `merchant_content_reviews` for immutable, timestamped approvals and rejections with seller feedback.
+
+See `supabase/README.md` for the lifecycle, storage model, and review examples.
+
 ## Security choices
 
 - OpenAI and Supabase service keys never enter client-side code.

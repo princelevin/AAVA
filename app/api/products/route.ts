@@ -7,7 +7,7 @@ const createProductSchema = z.object({
   analysis: productAnalysisSchema,
   originalImagePath: z.string().optional(),
   generatedImagePath: z.string().optional(),
-  status: z.enum(["draft", "published"]).default("draft"),
+  status: z.enum(["draft", "pending_approval"]).default("draft"),
 });
 
 export async function POST(request: Request) {
@@ -38,7 +38,7 @@ export async function POST(request: Request) {
       generated_image_path: body.generatedImagePath,
       ai_analysis: body.analysis,
       status: body.status,
-      published_at: body.status === "published" ? new Date().toISOString() : null,
+      submitted_for_review_at: body.status === "pending_approval" ? new Date().toISOString() : null,
     }).select().single();
 
     if (error) throw error;
