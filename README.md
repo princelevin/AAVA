@@ -5,8 +5,8 @@ Aava is an AI-powered commerce operator for small Indian fashion sellers. A sell
 ## Stack
 
 - Next.js 16 App Router, React 19, TypeScript and Tailwind CSS 4
-- OpenAI Responses API with `gpt-5.6-terra` for multimodal product analysis
-- OpenAI Images API with `gpt-image-2` for catalog image generation
+- OpenAI Responses API with `gpt-4.1` for text, vision, structured product analysis, fidelity checks and search ranking
+- OpenAI Images API with the requested `dall-e-3` model for prompt-based catalog image generation
 - OpenAI Audio Transcriptions API with the requested `whisper-1` model
 - Supabase Postgres, Auth and Storage
 - Vinext/Cloudflare build adapter for OpenAI Sites hosting
@@ -47,8 +47,9 @@ The app runs at `http://localhost:3000`.
 | Variable | Exposure | Purpose |
 | --- | --- | --- |
 | `OPENAI_API_KEY` | Server only | Authenticates OpenAI API calls |
-| `OPENAI_VISION_MODEL` | Server only | Vision/listing model; defaults to `gpt-5.6-terra` |
-| `OPENAI_IMAGE_MODEL` | Server only | Catalog image model; defaults to `gpt-image-2` |
+| `OPENAI_TEXT_MODEL` | Server only | Copy, pricing and search model; defaults to `gpt-4.1` |
+| `OPENAI_VISION_MODEL` | Server only | Product analysis and image-checking model; defaults to `gpt-4.1` |
+| `OPENAI_IMAGE_MODEL` | Server only | Catalog image model; defaults to `dall-e-3` |
 | `OPENAI_TRANSCRIPTION_MODEL` | Server only | Voice transcription; defaults to `whisper-1` |
 | `NEXT_PUBLIC_SUPABASE_URL` | Browser-safe | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser-safe | Supabase publishable key |
@@ -60,6 +61,10 @@ The app runs at `http://localhost:3000`.
 - `POST /api/ai/analyze` — sends up to six photos plus seller context to the Responses API and returns a strict product schema.
 - `POST /api/ai/generate-image` — creates a vertical catalog image and stores it in Supabase Storage when configured.
 - `POST /api/products` — saves a product for the authenticated seller through Supabase Row Level Security.
+
+All OpenAI operations are centralized in `lib/openai/aava.ts`. It exposes typed helpers for product analysis, pricing, listing copy, catalog image generation, generated-image fidelity checks, Whisper transcription, and natural-language product search. Keep this module in server code only.
+
+`dall-e-3` is prompt-only and cannot receive the original product photo as a reference image. Aava therefore generates from the structured product description and uses `gpt-4.1` to compare the output against the originals before merchant approval. For production-grade image identity preservation, switch the image model to one that supports image editing/reference inputs.
 
 ## Product data model
 

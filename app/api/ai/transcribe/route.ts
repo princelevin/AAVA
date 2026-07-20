@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getOpenAI, openAIModels } from "@/lib/openai";
+import { transcribeMerchantAudio } from "@/lib/openai/aava";
 
 export const runtime = "nodejs";
 
@@ -18,14 +18,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Voice recordings must be smaller than 25 MB." }, { status: 400 });
     }
 
-    const transcript = await getOpenAI().audio.transcriptions.create({
-      file: audio,
-      model: openAIModels.transcription,
-      response_format: "json",
-      prompt: "The speaker is describing Indian fashion products such as sarees, kurtas, lehengas, dupattas, fabrics, embroidery, sizes, costs, margins and prices in rupees.",
-    });
+    const transcript = await transcribeMerchantAudio({ audio });
 
-    return NextResponse.json({ text: transcript.text, model: openAIModels.transcription });
+    return NextResponse.json(transcript);
   } catch (error) {
     console.error("Aava transcription failed", error);
     const message = error instanceof Error && error.message.includes("OPENAI_API_KEY")
@@ -34,4 +29,3 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
-

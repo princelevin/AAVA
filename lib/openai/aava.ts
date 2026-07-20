@@ -1,0 +1,515 @@
+/**
+ * Server-only OpenAI operations used by Aava.
+ *
+ * Keep API keys and calls in Route Handlers, Server Actions, or other server
+ * code. Never import this module into a Client Component.
+ */
+
+import { z } from "zod";
+import { getOpenAI, openAIModels } from "@/lib/openai";
+import {
+  productAnalysisJsonSchema,
+  productAnalysisSchema,
+  type ProductAnalysis,
+} from "@/lib/ai/product";
+
+export type BinaryImage = {
+  bytes: Uint8Array;
+  mimeType: "image/jpeg" | "image/png" | "image/webp" | "image/heic" | "image/heif";
+};
+
+export type ImageSource = string | File | BinaryImage;
+
+export type AavaRequestContext = {
+  /** Stable pseudonymous end-user ID for abuse monitoring; never use an email or phone number. */
+  safetyIdentifier?: string;
+};
+
+export type ProductKnowledge = ProductAnalysis | Record<string, unknown>;
+
+export type SearchableProduct = {
+  id: string;
+  title: string;
+  category?: string | null;
+  fabric?: string | null;
+  colors?: string[];
+  occasions?: string[];
+  styles?: string[];
+  description?: string | null;
+  price?: number | null;
+  status?: string | null;
+};
+
+const pricingSuggestionSchema = z.object({
+  currency: z.literal("INR"),
+  suggested_min: z.number().nonnegative(),
+  suggested_max: z.number().nonnegative(),
+  recommended_price: z.number().nonnegative(),
+  rationale: z.string().min(20),
+  confidence: z.number().min(0).max(1),
+  assumptions: z.array(z.string()).max(8),
+  merchant_questions: z.array(z.string()).max(6),
+});
+
+export type PricingSuggestion = z.infer<typeof pricingSuggestionSchema>;
+
+const pricingSuggestionJsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    currency: { type: "string", enum: ["INR"] },
+    suggested_min: { type: "number", minimum: 0 },
+    suggested_max: { type: "number", minimum: 0 },
+    recommended_price: { type: "number", minimum: 0 },
+    rationale: { type: "string" },
+    confidence: { type: "number", minimum: 0, maximum: 1 },
+    assumptions: { type: "array", items: { type: "string" }, maxItems: 8 },
+    merchant_questions: { type: "array", items: { type: "string" }, maxItems: 6 },
+  },
+  required: [
+    "currency",
+    "suggested_min",
+    "suggested_max",
+    "recommended_price",
+    "rationale",
+    "confidence",
+    "assumptions",
+    "merchant_questions",
+  ],
+} as const;
+
+const listingCopySchema = z.object({
+  language: z.string(),
+  title: z.string().min(3),
+  description: z.string().min(40),
+  short_caption: z.string().min(20),
+  alt_text: z.string().min(10),
+  highlights: z.array(z.string()).min(2).max(8),
+  hashtags: z.array(z.string()).min(3).max(12),
+  whatsapp_message: z.string().min(20),
+  image_prompt: z.string().min(40),
+});
+
+export type ListingCopy = z.infer<typeof listingCopySchema>;
+
+const listingCopyJsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    language: { type: "string" },
+    title: { type: "string" },
+    description: { type: "string" },
+    short_caption: { type: "string" },
+    alt_text: { type: "string" },
+    highlights: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 8 },
+    hashtags: { type: "array", items: { type: "string" }, minItems: 3, maxItems: 12 },
+    whatsapp_message: { type: "string" },
+    image_prompt: { type: "string" },
+  },
+  required: [
+    "language",
+    "title",
+    "description",
+    "short_caption",
+    "alt_text",
+    "highlights",
+    "hashtags",
+    "whatsapp_message",
+    "image_prompt",
+  ],
+} as const;
+
+const imageFidelitySchema = z.object({
+  passed: z.boolean(),
+  similarity_score: z.number().min(0).max(1),
+  color_match: z.number().min(0).max(1),
+  fabric_match: z.number().min(0).max(1),
+  pattern_match: z.number().min(0).max(1),
+  silhouette_match: z.number().min(0).max(1),
+  preserved_details: z.array(z.string()).max(12),
+  differences: z.array(z.string()).max(12),
+  blocking_issues: z.array(z.string()).max(8),
+  recommendation: z.enum(["approve", "manual_review", "regenerate"]),
+  summary: z.string(),
+});
+
+export type ImageFidelityResult = z.infer<typeof imageFidelitySchema>;
+
+const imageFidelityJsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    passed: { type: "boolean" },
+    similarity_score: { type: "number", minimum: 0, maximum: 1 },
+    color_match: { type: "number", minimum: 0, maximum: 1 },
+    fabric_match: { type: "number", minimum: 0, maximum: 1 },
+    pattern_match: { type: "number", minimum: 0, maximum: 1 },
+    silhouette_match: { type: "number", minimum: 0, maximum: 1 },
+    preserved_details: { type: "array", items: { type: "string" }, maxItems: 12 },
+    differences: { type: "array", items: { type: "string" }, maxItems: 12 },
+    blocking_issues: { type: "array", items: { type: "string" }, maxItems: 8 },
+    recommendation: { type: "string", enum: ["approve", "manual_review", "regenerate"] },
+    summary: { type: "string" },
+  },
+  required: [
+    "passed",
+    "similarity_score",
+    "color_match",
+    "fabric_match",
+    "pattern_match",
+    "silhouette_match",
+    "preserved_details",
+    "differences",
+    "blocking_issues",
+    "recommendation",
+    "summary",
+  ],
+} as const;
+
+const productSearchSchema = z.object({
+  interpretation: z.string(),
+  filters: z.object({
+    categories: z.array(z.string()),
+    fabrics: z.array(z.string()),
+    colors: z.array(z.string()),
+    occasions: z.array(z.string()),
+    styles: z.array(z.string()),
+    price_min: z.number().nonnegative().nullable(),
+    price_max: z.number().nonnegative().nullable(),
+    statuses: z.array(z.string()),
+  }),
+  ranked_results: z.array(z.object({
+    product_id: z.string(),
+    score: z.number().min(0).max(1),
+    reason: z.string(),
+  })),
+  unmatched_constraints: z.array(z.string()),
+});
+
+export type NaturalLanguageProductSearch = z.infer<typeof productSearchSchema>;
+
+const productSearchJsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    interpretation: { type: "string" },
+    filters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        categories: { type: "array", items: { type: "string" } },
+        fabrics: { type: "array", items: { type: "string" } },
+        colors: { type: "array", items: { type: "string" } },
+        occasions: { type: "array", items: { type: "string" } },
+        styles: { type: "array", items: { type: "string" } },
+        price_min: { type: ["number", "null"], minimum: 0 },
+        price_max: { type: ["number", "null"], minimum: 0 },
+        statuses: { type: "array", items: { type: "string" } },
+      },
+      required: ["categories", "fabrics", "colors", "occasions", "styles", "price_min", "price_max", "statuses"],
+    },
+    ranked_results: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          product_id: { type: "string" },
+          score: { type: "number", minimum: 0, maximum: 1 },
+          reason: { type: "string" },
+        },
+        required: ["product_id", "score", "reason"],
+      },
+    },
+    unmatched_constraints: { type: "array", items: { type: "string" } },
+  },
+  required: ["interpretation", "filters", "ranked_results", "unmatched_constraints"],
+} as const;
+
+function bytesToBase64(bytes: Uint8Array) {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+  }
+  return btoa(binary);
+}
+
+async function imageSourceToUrl(source: ImageSource) {
+  if (typeof source === "string") return source;
+
+  if (source instanceof File) {
+    const bytes = new Uint8Array(await source.arrayBuffer());
+    return `data:${source.type};base64,${bytesToBase64(bytes)}`;
+  }
+
+  return `data:${source.mimeType};base64,${bytesToBase64(source.bytes)}`;
+}
+
+async function imageContent(sources: ImageSource[]) {
+  return Promise.all(sources.map(async (source) => ({
+    type: "input_image" as const,
+    detail: "high" as const,
+    image_url: await imageSourceToUrl(source),
+  })));
+}
+
+function compactJson(value: unknown, maximumCharacters = 30_000) {
+  const json = JSON.stringify(value);
+  return json.length <= maximumCharacters ? json : `${json.slice(0, maximumCharacters)}…`;
+}
+
+async function structuredResponse<T>(options: {
+  name: string;
+  description: string;
+  schema: Record<string, unknown>;
+  validator: z.ZodType<T>;
+  prompt: string;
+  images?: ImageSource[];
+  model?: string;
+  context?: AavaRequestContext;
+}) {
+  const content = [
+    { type: "input_text" as const, text: options.prompt },
+    ...(options.images ? await imageContent(options.images) : []),
+  ];
+
+  const response = await getOpenAI().responses.create({
+    model: options.model ?? openAIModels.text,
+    safety_identifier: options.context?.safetyIdentifier ?? "aava-server",
+    input: [{ role: "user", content }],
+    text: {
+      format: {
+        type: "json_schema",
+        name: options.name,
+        description: options.description,
+        strict: true,
+        schema: options.schema,
+      },
+    },
+  });
+
+  return options.validator.parse(JSON.parse(response.output_text));
+}
+
+export async function transcribeMerchantAudio(options: {
+  audio: File;
+  language?: string;
+  contextPrompt?: string;
+}) {
+  const transcript = await getOpenAI().audio.transcriptions.create({
+    file: options.audio,
+    model: openAIModels.transcription,
+    response_format: "json",
+    language: options.language,
+    prompt: options.contextPrompt ??
+      "The speaker is describing Indian fashion products such as sarees, kurtas, lehengas, dupattas, fabrics, embroidery, sizes, costs, margins and prices in rupees.",
+  });
+
+  return { text: transcript.text, model: openAIModels.transcription };
+}
+
+export async function analyseProduct(options: {
+  photos: ImageSource[];
+  voiceNote?: File | string;
+  merchantContext?: string;
+  context?: AavaRequestContext;
+}) {
+  if (options.photos.length === 0) throw new Error("At least one product photo is required");
+
+  const transcript = typeof options.voiceNote === "string"
+    ? options.voiceNote
+    : options.voiceNote
+      ? (await transcribeMerchantAudio({ audio: options.voiceNote })).text
+      : "";
+
+  const analysis = await structuredResponse({
+    name: "aava_product_analysis",
+    description: "Detailed, evidence-grounded analysis of an Indian fashion product",
+    schema: productAnalysisJsonSchema,
+    validator: productAnalysisSchema,
+    model: openAIModels.vision,
+    images: options.photos,
+    context: options.context,
+    prompt: [
+      "You are Aava, an expert commerce operator for small Indian fashion sellers.",
+      "Study every product photo and use the merchant's words as supporting context.",
+      "Describe only visible or merchant-confirmed facts. Never invent fabric composition, weave, artisan, region, certification, included pieces, or care requirements.",
+      "Use null when a nullable attribute cannot be verified, explain uncertainty through confidence scores, and write premium but factual Indian ecommerce copy.",
+      "Pricing must be an INR recommendation, not a verified valuation. State assumptions and rely on visible construction, supplied costs, and merchant context.",
+      transcript ? `Merchant voice-note transcript: ${transcript}` : "No voice note was supplied.",
+      options.merchantContext ? `Merchant context: ${options.merchantContext}` : "No additional merchant context was supplied.",
+    ].join("\n\n"),
+  });
+
+  return { analysis, transcript, model: openAIModels.vision };
+}
+
+export async function generatePricingSuggestion(options: {
+  product: ProductKnowledge;
+  costPrice?: number;
+  targetMarginPercent?: number;
+  merchantContext?: string;
+  context?: AavaRequestContext;
+}) {
+  const suggestion = await structuredResponse({
+    name: "aava_pricing_suggestion",
+    description: "An explainable INR price suggestion for a fashion product",
+    schema: pricingSuggestionJsonSchema,
+    validator: pricingSuggestionSchema,
+    context: options.context,
+    prompt: [
+      "Recommend a realistic INR selling-price range for this Indian fashion product.",
+      "Treat the result as decision support, not a guaranteed market valuation. Do not claim live competitor research.",
+      "Keep suggested_min <= recommended_price <= suggested_max. List uncertain assumptions and questions that would materially improve the estimate.",
+      `Product: ${compactJson(options.product)}`,
+      options.costPrice === undefined ? "Cost price: unknown" : `Cost price: INR ${options.costPrice}`,
+      options.targetMarginPercent === undefined ? "Target margin: unknown" : `Target margin: ${options.targetMarginPercent}%`,
+      options.merchantContext ? `Merchant context: ${options.merchantContext}` : "Merchant context: none",
+    ].join("\n\n"),
+  });
+
+  if (suggestion.suggested_min > suggestion.recommended_price || suggestion.recommended_price > suggestion.suggested_max) {
+    throw new Error("OpenAI returned an inconsistent price range");
+  }
+
+  return { suggestion, model: openAIModels.text };
+}
+
+export async function writeListingCopy(options: {
+  product: ProductKnowledge;
+  price?: number;
+  language?: string;
+  tone?: string;
+  context?: AavaRequestContext;
+}) {
+  const copy = await structuredResponse({
+    name: "aava_listing_copy",
+    description: "Accurate product copy for an Indian fashion listing",
+    schema: listingCopyJsonSchema,
+    validator: listingCopySchema,
+    context: options.context,
+    prompt: [
+      "Write polished, warm, conversion-friendly listing copy for an Indian fashion seller.",
+      "Stay faithful to the supplied product understanding. Never add unsupported fabric, weave, origin, certification, dimensions, included pieces, or care claims.",
+      `Language: ${options.language ?? "Indian English"}`,
+      `Tone: ${options.tone ?? "premium, friendly and specific"}`,
+      options.price === undefined ? "Price: not supplied" : `Price: INR ${options.price}`,
+      `Product: ${compactJson(options.product)}`,
+    ].join("\n\n"),
+  });
+
+  return { copy, model: openAIModels.text };
+}
+
+export async function generateListingImage(options: {
+  product: ProductKnowledge;
+  listingPrompt?: string;
+  size?: "1024x1024" | "1792x1024" | "1024x1792";
+  quality?: "standard" | "hd";
+  context?: AavaRequestContext;
+}) {
+  const prompt = [
+    "Create premium, photorealistic catalog photography for this exact Indian fashion product.",
+    "Show one garment only, without a model, face, hands, text, logo or watermark.",
+    "Use an elegant deep navy studio, restrained warm-gold accents, soft directional lighting and a clean ecommerce composition.",
+    "Do not invent or alter the product's color, border, print, embroidery, texture, included pieces or silhouette.",
+    "Important: DALL-E 3 receives only this written description, not the original product photo. Prefer omission over inventing an uncertain detail.",
+    `Product description: ${compactJson(options.product, 2_500)}`,
+    options.listingPrompt ? `Additional art direction: ${options.listingPrompt}` : "",
+  ].filter(Boolean).join("\n\n").slice(0, 4_000);
+
+  const result = await getOpenAI().images.generate({
+    model: openAIModels.image,
+    prompt,
+    size: options.size ?? "1024x1792",
+    quality: options.quality ?? "hd",
+    style: "natural",
+    response_format: "b64_json",
+    n: 1,
+    user: options.context?.safetyIdentifier ?? "aava-server",
+  });
+
+  const image = result.data?.[0];
+  if (!image?.b64_json) throw new Error("The image model returned no image data");
+
+  return {
+    base64: image.b64_json,
+    dataUrl: `data:image/png;base64,${image.b64_json}`,
+    revisedPrompt: image.revised_prompt ?? null,
+    model: openAIModels.image,
+  };
+}
+
+export async function checkGeneratedImageFidelity(options: {
+  originalPhotos: ImageSource[];
+  generatedImage: ImageSource;
+  product?: ProductKnowledge;
+  minimumScore?: number;
+  context?: AavaRequestContext;
+}) {
+  if (options.originalPhotos.length === 0) throw new Error("At least one original photo is required");
+
+  const result = await structuredResponse({
+    name: "aava_image_fidelity_check",
+    description: "Visual comparison of a generated listing image against original product photos",
+    schema: imageFidelityJsonSchema,
+    validator: imageFidelitySchema,
+    model: openAIModels.vision,
+    images: [...options.originalPhotos, options.generatedImage],
+    context: options.context,
+    prompt: [
+      "Compare the final image to every preceding original product photo. The final image is AI-generated.",
+      "Check product identity, primary and secondary colors, fabric appearance, print, border, embroidery, embellishments, included pieces and silhouette.",
+      "Penalize invented, removed, recolored or distorted product-defining details. Ignore intentional studio-background and lighting changes.",
+      `Passing threshold: ${options.minimumScore ?? 0.82}. Set passed=false when the similarity score is below this threshold or any blocking issue could mislead a buyer.`,
+      options.product ? `Expected product facts: ${compactJson(options.product)}` : "No separate product facts were supplied.",
+    ].join("\n\n"),
+  });
+
+  const threshold = options.minimumScore ?? 0.82;
+  return {
+    result: {
+      ...result,
+      passed: result.passed && result.similarity_score >= threshold && result.blocking_issues.length === 0,
+    },
+    model: openAIModels.vision,
+  };
+}
+
+export async function searchProductsByNaturalLanguage(options: {
+  query: string;
+  candidates?: SearchableProduct[];
+  limit?: number;
+  context?: AavaRequestContext;
+}) {
+  const candidates = (options.candidates ?? []).slice(0, 100);
+  const limit = Math.min(Math.max(options.limit ?? 12, 1), 30);
+
+  const search = await structuredResponse({
+    name: "aava_product_search",
+    description: "Structured search intent and relevance ranking for a fashion catalog",
+    schema: productSearchJsonSchema,
+    validator: productSearchSchema,
+    context: options.context,
+    prompt: [
+      "Interpret the shopper's natural-language fashion search into structured filters.",
+      "If candidate products are supplied, rank only matching candidate IDs by semantic relevance. Never invent an ID. Return at most the requested limit.",
+      "A score of 1 means an excellent match; exclude clearly incompatible products.",
+      `Shopper query: ${options.query}`,
+      `Result limit: ${limit}`,
+      candidates.length ? `Candidate products: ${compactJson(candidates, 60_000)}` : "No candidates were supplied; return filters with an empty ranking.",
+    ].join("\n\n"),
+  });
+
+  const allowedIds = new Set(candidates.map((product) => product.id));
+  return {
+    search: {
+      ...search,
+      ranked_results: search.ranked_results
+        .filter((match) => allowedIds.has(match.product_id))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, limit),
+    },
+    model: openAIModels.text,
+  };
+}
