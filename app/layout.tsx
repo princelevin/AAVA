@@ -19,9 +19,9 @@ export async function generateMetadata(): Promise<Metadata> {
       title,
       description,
       type: "website",
-      images: [{ url: "/og.png", width: 1792, height: 936, alt: "Aava — Show it. Say it. Sell it." }],
+      images: [{ url: "/og-dark.png", width: 1731, height: 909, alt: "Aava — Show it. Say it. Sell it." }],
     },
-    twitter: { card: "summary_large_image", title, description, images: ["/og.png"] },
+    twitter: { card: "summary_large_image", title, description, images: ["/og-dark.png"] },
   };
 }
 

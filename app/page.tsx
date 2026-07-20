@@ -1,6 +1,7 @@
 "use client";
 
 import { ChangeEvent, useRef, useState } from "react";
+import type { ProductAnalysis } from "@/lib/ai/product";
 
 type View = "home" | "products" | "studio" | "storefront";
 type AgentState = "empty" | "ready" | "working" | "draft" | "published";
@@ -43,32 +44,136 @@ export default function Home() {
   const [previewUrl, setPreviewUrl] = useState("");
   const [recording, setRecording] = useState(false);
   const [voiceReady, setVoiceReady] = useState(false);
+  const [voiceTranscript, setVoiceTranscript] = useState("");
+  const [sellerContext, setSellerContext] = useState("");
   const [price, setPrice] = useState("2490");
+  const [analysis, setAnalysis] = useState<ProductAnalysis | null>(null);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [generatedImageUrl, setGeneratedImageUrl] = useState("");
+  const [generatingImage, setGeneratingImage] = useState(false);
+  const [agentError, setAgentError] = useState("");
   const [toast, setToast] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordingChunksRef = useRef<Blob[]>([]);
+
+  function getSafetyId() {
+    const key = "aava-safety-id";
+    const existing = window.localStorage.getItem(key);
+    if (existing) return existing;
+    const created = crypto.randomUUID();
+    window.localStorage.setItem(key, created);
+    return created;
+  }
 
   function handleUpload(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    setFileName(file.name);
-    setPreviewUrl(URL.createObjectURL(file));
+    const files = Array.from(event.target.files ?? []).slice(0, 6);
+    if (!files.length) return;
+    setSelectedFiles(files);
+    setFileName(files.length === 1 ? files[0].name : `${files.length} photos selected`);
+    setPreviewUrl(URL.createObjectURL(files[0]));
+    setGeneratedImageUrl("");
+    setAgentError("");
     setAgentState("ready");
   }
 
-  function toggleRecording() {
-    if (!recording) {
-      setRecording(true);
-      setVoiceReady(false);
-      return;
-    }
-    setRecording(false);
-    setVoiceReady(true);
-    setAgentState((current) => current === "empty" ? "ready" : current);
+  async function transcribeAudio(blob: Blob) {
+    const formData = new FormData();
+    formData.append("audio", new File([blob], "aava-voice-note.webm", { type: blob.type || "audio/webm" }));
+    const response = await fetch("/api/ai/transcribe", { method: "POST", body: formData });
+    const result = await response.json() as { text?: string; error?: string };
+    if (!response.ok || !result.text) throw new Error(result.error ?? "Transcription failed");
+    setVoiceTranscript(result.text);
+    setToast("Voice note transcribed and ready for Aava");
+    window.setTimeout(() => setToast(""), 3200);
   }
 
-  function runAgent() {
+  async function toggleRecording() {
+    if (recording) {
+      recorderRef.current?.stop();
+      recorderRef.current?.stream.getTracks().forEach((track) => track.stop());
+      setRecording(false);
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      recordingChunksRef.current = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) recordingChunksRef.current.push(event.data);
+      };
+      recorder.onstop = async () => {
+        const blob = new Blob(recordingChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        setVoiceReady(true);
+        setAgentState((current) => current === "empty" ? "ready" : current);
+        try {
+          await transcribeAudio(blob);
+        } catch (error) {
+          setAgentError(error instanceof Error ? error.message : "Voice transcription failed");
+        }
+      };
+      recorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+      setVoiceReady(false);
+      setVoiceTranscript("");
+      setAgentError("");
+    } catch {
+      setAgentError("Microphone access was not available. You can type the product details instead.");
+    }
+  }
+
+  async function runAgent() {
+    if (!selectedFiles.length) {
+      setAgentError("Add at least one product photo before creating the listing.");
+      return;
+    }
+
     setAgentState("working");
-    window.setTimeout(() => setAgentState("draft"), 1800);
+    setAgentError("");
+    const formData = new FormData();
+    selectedFiles.forEach((file) => formData.append("images", file));
+    formData.append("voiceNote", voiceTranscript);
+    formData.append("sellerContext", sellerContext);
+
+    try {
+      const response = await fetch("/api/ai/analyze", {
+        method: "POST",
+        headers: { "x-aava-safety-id": getSafetyId() },
+        body: formData,
+      });
+      const result = await response.json() as { analysis?: ProductAnalysis; error?: string };
+      if (!response.ok || !result.analysis) throw new Error(result.error ?? "Product analysis failed");
+      setAnalysis(result.analysis);
+      setPrice(String(Math.round(result.analysis.price_suggestion.recommended)));
+      setAgentState("draft");
+    } catch (error) {
+      setAgentState("ready");
+      setAgentError(error instanceof Error ? error.message : "Aava could not create this listing.");
+    }
+  }
+
+  async function generateCatalogImage() {
+    if (!analysis) return;
+    setGeneratingImage(true);
+    setAgentError("");
+    try {
+      const response = await fetch("/api/ai/generate-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-aava-safety-id": getSafetyId() },
+        body: JSON.stringify({ prompt: analysis.image_prompt }),
+      });
+      const result = await response.json() as { imageUrl?: string; error?: string };
+      if (!response.ok || !result.imageUrl) throw new Error(result.error ?? "Catalog image generation failed");
+      setGeneratedImageUrl(result.imageUrl);
+      setToast("Your catalog-quality image is ready");
+      window.setTimeout(() => setToast(""), 3500);
+    } catch (error) {
+      setAgentError(error instanceof Error ? error.message : "Aava could not create the catalog image.");
+    } finally {
+      setGeneratingImage(false);
+    }
   }
 
   function publish() {
@@ -230,7 +335,7 @@ export default function Home() {
                   <span className="step-number">1</span>
                   <div><h2>Add your photos</h2><p>Phone photos are perfect. Add up to 6.</p></div>
                 </div>
-                <input ref={inputRef} type="file" accept="image/*" hidden onChange={handleUpload} />
+                <input ref={inputRef} type="file" accept="image/*" multiple hidden onChange={handleUpload} />
                 <button className={previewUrl ? "drop-zone has-preview" : "drop-zone"} onClick={() => inputRef.current?.click()}>
                   {previewUrl ? (
                     <><img src={previewUrl} alt="Your uploaded product" /><span className="replace-pill">Change photo</span></>
@@ -250,15 +355,21 @@ export default function Home() {
                     {recording ? "■" : "●"}
                   </button>
                   <div>
-                    <strong>{recording ? "Listening… tap to finish" : voiceReady ? "Voice note added · 0:18" : "Tap to record a voice note"}</strong>
-                    <small>{recording ? "Speak naturally in any language" : voiceReady ? "“Indigo cotton silk… handwoven border…”" : "Hindi · English · Gujarati · Marathi"}</small>
+                    <strong>{recording ? "Listening… tap to finish" : voiceReady ? "Voice note transcribed" : "Tap to record a voice note"}</strong>
+                    <small>{recording ? "Speak naturally in any language" : voiceReady ? voiceTranscript || "Transcribing your voice note…" : "Hindi · English · Gujarati · Marathi"}</small>
                   </div>
                   <div className="wave" aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /></div>
                 </div>
 
+                <label className="seller-notes">
+                  <span>Or type what you know</span>
+                  <textarea value={sellerContext} onChange={(event) => setSellerContext(event.target.value)} placeholder="Fabric, cost price, sizes, delivery, or anything else…" rows={3} />
+                </label>
+
                 <button className="primary full" onClick={runAgent} disabled={agentState === "empty" || agentState === "working"}>
                   {agentState === "working" ? "Aava is working…" : "✦ Create my listing"}
                 </button>
+                {agentError && <p className="agent-error" role="alert">{agentError}</p>}
                 <p className="privacy-note">Your photos stay private until you publish.</p>
               </section>
 
@@ -267,7 +378,16 @@ export default function Home() {
                 {agentState === "ready" && <ReadyResult />}
                 {agentState === "working" && <WorkingResult />}
                 {(agentState === "draft" || agentState === "published") && (
-                  <DraftResult price={price} setPrice={setPrice} published={agentState === "published"} onPublish={publish} />
+                  <DraftResult
+                    price={price}
+                    setPrice={setPrice}
+                    published={agentState === "published"}
+                    onPublish={publish}
+                    analysis={analysis}
+                    imageUrl={generatedImageUrl || previewUrl}
+                    onGenerateImage={generateCatalogImage}
+                    generatingImage={generatingImage}
+                  />
                 )}
               </section>
             </div>
@@ -334,23 +454,54 @@ function WorkingResult() {
   return <div className="working-result"><div className="aava-thinking"><BrandMark /><span /><span /></div><p className="eyebrow">AAVA IS CREATING</p><h2>Reading the weave and listening to your story…</h2><div className="progress-steps"><p className="done"><span>✓</span>Product recognised</p><p className="active"><span>✦</span>Writing a warm description</p><p><span>3</span>Checking a fair market price</p><p><span>4</span>Preparing social posts</p></div></div>;
 }
 
-function DraftResult({ price, setPrice, published, onPublish }: { price: string; setPrice: (value: string) => void; published: boolean; onPublish: () => void }) {
+function DraftResult({
+  price,
+  setPrice,
+  published,
+  onPublish,
+  analysis,
+  imageUrl,
+  onGenerateImage,
+  generatingImage,
+}: {
+  price: string;
+  setPrice: (value: string) => void;
+  published: boolean;
+  onPublish: () => void;
+  analysis: ProductAnalysis | null;
+  imageUrl: string;
+  onGenerateImage: () => void;
+  generatingImage: boolean;
+}) {
+  const draft = analysis ?? {
+    title: "Neelam Handloom Cotton-Silk Saree",
+    fabric: "Cotton-silk",
+    color: "Indigo",
+    work: "Woven gold border",
+    occasions: ["Festive"],
+    description: "A deep indigo saree with a quietly beautiful handwoven gold border. Light, elegant, and easy to drape—made for festive evenings and thoughtful gifting.",
+    price_suggestion: { min: 2200, max: 2800, recommended: 2490, rationale: "Based on similar handloom sarees and the seller’s estimated cost.", confidence: .92 },
+  };
+
   return (
     <div className="draft-result">
-      <div className="draft-top"><div><p className="eyebrow">YOUR LISTING IS READY</p><h2>Beautiful work, Meera.</h2></div><span>92% confident</span></div>
+      <div className="draft-top"><div><p className="eyebrow">YOUR LISTING IS READY</p><h2>Beautiful work, Meera.</h2></div><span>{Math.round(draft.price_suggestion.confidence * 100)}% confident</span></div>
       <div className="draft-body">
-        <div className="draft-image catalog-image position-left"><button>✦ Enhance photo</button></div>
+        <div className={imageUrl ? "draft-image user-draft-image" : "draft-image catalog-image position-left"}>
+          {imageUrl && <img src={imageUrl} alt={draft.title} />}
+          <button onClick={onGenerateImage} disabled={generatingImage}>{generatingImage ? "Creating…" : "✦ Create catalog image"}</button>
+        </div>
         <div className="draft-content">
           <div className="edit-label"><span>Product title</span><button>✎ Edit</button></div>
-          <h3>Neelam Handloom Cotton-Silk Saree</h3>
-          <div className="tags"><span>Handloom</span><span>Cotton-silk</span><span>Indigo</span><span>Festive</span></div>
+          <h3>{draft.title}</h3>
+          <div className="tags"><span>{draft.fabric}</span><span>{draft.color}</span><span>{draft.work}</span>{draft.occasions.slice(0, 2).map((occasion) => <span key={occasion}>{occasion}</span>)}</div>
           <div className="price-panel">
             <div><p>Aava’s suggested price</p><label>₹ <input aria-label="Selling price" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ""))} /></label></div>
-            <div><small>Expected profit</small><strong>₹1,040</strong><em>Good margin</em></div>
+            <div><small>Suggested range</small><strong>₹{Math.round(draft.price_suggestion.min).toLocaleString("en-IN")}–₹{Math.round(draft.price_suggestion.max).toLocaleString("en-IN")}</strong><em>AI recommendation</em></div>
           </div>
-          <div className="price-reason">Based on similar handloom sarees priced at ₹2,200–₹2,800 and your estimated cost of ₹1,450.</div>
+          <div className="price-reason">{draft.price_suggestion.rationale}</div>
           <div className="edit-label"><span>Description</span><button>✎ Edit</button></div>
-          <p className="description">A deep indigo saree with a quietly beautiful handwoven gold border. Light, elegant, and easy to drape—made for festive evenings and thoughtful gifting.</p>
+          <p className="description">{draft.description}</p>
           <div className="channel-row"><span>Ready for</span><b>◎ Instagram</b><b>◉ WhatsApp</b><b>◫ Storefront</b></div>
         </div>
       </div>

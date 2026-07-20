@@ -1,98 +1,78 @@
-# vinext-starter
+# Aava
 
-A clean full-stack starter running on
-[vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
-Drizzle support.
+Aava is an AI-powered commerce operator for small Indian fashion sellers. A seller adds product photos and a voice note; Aava analyses the garment, drafts accurate product copy, recommends an INR selling price, creates catalog-quality imagery, and prepares the product for a storefront.
 
-## Prerequisites
+## Stack
 
-- Node.js `>=22.13.0`
+- Next.js 16 App Router, React 19, TypeScript and Tailwind CSS 4
+- OpenAI Responses API with `gpt-5.6-terra` for multimodal product analysis
+- OpenAI Images API with `gpt-image-2` for catalog image generation
+- OpenAI Audio Transcriptions API with the requested `whisper-1` model
+- Supabase Postgres, Auth and Storage
+- Vinext/Cloudflare build adapter for OpenAI Sites hosting
 
-## Quick Start
+## Local setup
 
-```bash
-npm install
-npm run dev
-npm run build
-```
+1. Install dependencies:
 
-This starter does not use `wrangler.jsonc`.
+   ```bash
+   pnpm install
+   ```
 
-## Included Shape
+2. Copy the environment template:
 
-- edit site code under `app/`
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `db/schema.ts` starts intentionally empty
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
+   ```bash
+   cp .env.example .env.local
+   ```
 
-## Workspace Auth Headers
+3. Add your OpenAI API key and Supabase project values to `.env.local`.
 
-OpenAI workspace sites can read the current user's email from
-`oai-authenticated-user-email`.
+4. Link a Supabase project and apply the migration in `supabase/migrations`:
 
-SIWC-authenticated workspace sites may also receive
-`oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty
-`name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by
-`oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
+   ```bash
+   supabase link --project-ref YOUR_PROJECT_REF
+   supabase db push
+   ```
 
-Treat the full name as optional and fall back to email when it is absent:
+5. Start the app:
 
-```tsx
-import { headers } from "next/headers";
+   ```bash
+   pnpm dev
+   ```
 
-export default async function Home() {
-  const requestHeaders = await headers();
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
+The app runs at `http://localhost:3000`.
 
-  const displayName = fullName ?? email;
-  // ...
-}
-```
+## Environment variables
 
-## Optional Dispatch-Owned ChatGPT Sign-In
+| Variable | Exposure | Purpose |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | Server only | Authenticates OpenAI API calls |
+| `OPENAI_VISION_MODEL` | Server only | Vision/listing model; defaults to `gpt-5.6-terra` |
+| `OPENAI_IMAGE_MODEL` | Server only | Catalog image model; defaults to `gpt-image-2` |
+| `OPENAI_TRANSCRIPTION_MODEL` | Server only | Voice transcription; defaults to `whisper-1` |
+| `NEXT_PUBLIC_SUPABASE_URL` | Browser-safe | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser-safe | Supabase publishable key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server only | Stores generated images; never expose publicly |
 
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs
-optional or required ChatGPT sign-in:
+## Server routes
 
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send
-  anonymous visitors through Sign in with ChatGPT.
-- Use `chatGPTSignInPath(returnTo)` and `chatGPTSignOutPath(returnTo)` for
-  browser links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in
-  or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because
-  they depend on per-request identity headers.
+- `POST /api/ai/transcribe` — converts a recorded voice note to text with Whisper.
+- `POST /api/ai/analyze` — sends up to six photos plus seller context to the Responses API and returns a strict product schema.
+- `POST /api/ai/generate-image` — creates a vertical catalog image and stores it in Supabase Storage when configured.
+- `POST /api/products` — saves a product for the authenticated seller through Supabase Row Level Security.
 
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the
-OAuth cookies, and identity header injection. Do not implement app routes for
-those reserved paths. Routes that do not import and call the helper remain
-anonymous-compatible.
+## Security choices
 
-SIWC establishes identity only; it does not prove workspace membership. Use the
-Sites hosting platform's access policy controls for workspace-wide restrictions,
-or enforce explicit server-side membership or allowlist checks.
+- OpenAI and Supabase service keys never enter client-side code.
+- Product analysis uses a strict JSON schema and validates responses with Zod.
+- Supabase tables use Row Level Security; product writes derive the seller from verified auth claims.
+- Uploads are restricted by count, MIME type and size before being sent to OpenAI.
+- Pricing is presented as an AI recommendation, not a guaranteed market valuation.
 
-Use SIWC for account pages, user-specific dashboards, saved records, and write
-actions tied to the current ChatGPT user. Leave public content anonymous.
+## Next milestones
 
-## Useful Commands
-
-- `npm run dev`: start local development
-- `npm run build`: verify the vinext build output
-- `npm test`: build the starter and verify its rendered loading skeleton
-- `npm run db:generate`: generate Drizzle migrations after schema changes
-
-## Learn More
-
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+- Add Supabase sign-up/onboarding and seller profile creation.
+- Upload original photos before analysis and associate storage paths with products.
+- Add approval-first Instagram and WhatsApp publishing adapters.
+- Add a dynamic storefront route per seller slug.
+- Add evals for garment accuracy, unsupported claims and pricing consistency.
