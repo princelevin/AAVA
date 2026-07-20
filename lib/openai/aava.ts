@@ -53,6 +53,61 @@ const pricingSuggestionSchema = z.object({
 
 export type PricingSuggestion = z.infer<typeof pricingSuggestionSchema>;
 
+export type MerchantPositioning = "budget" | "mid" | "premium";
+
+const pricingOptionsSchema = z.object({
+  positioning: z.enum(["budget", "mid", "premium"]),
+  currency: z.literal("INR"),
+  options: z.array(z.object({
+    strategy: z.enum(["fast_moving", "balanced", "higher_margin"]),
+    price: z.number().positive(),
+    expected_gross_margin_percent: z.number().min(0).max(100).nullable(),
+    reasoning: z.string().min(20),
+    tradeoffs: z.array(z.string()).min(1).max(5),
+    best_for: z.string(),
+  })).length(3),
+  recommended_strategy: z.enum(["fast_moving", "balanced", "higher_margin"]),
+  positioning_rationale: z.string().min(30),
+  confidence: z.number().min(0).max(1),
+  assumptions: z.array(z.string()).max(8),
+  missing_inputs: z.array(z.string()).max(6),
+});
+
+export type PricingOptions = z.infer<typeof pricingOptionsSchema>;
+
+const pricingOptionsJsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    positioning: { type: "string", enum: ["budget", "mid", "premium"] },
+    currency: { type: "string", enum: ["INR"] },
+    options: {
+      type: "array",
+      minItems: 3,
+      maxItems: 3,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          strategy: { type: "string", enum: ["fast_moving", "balanced", "higher_margin"] },
+          price: { type: "number", exclusiveMinimum: 0 },
+          expected_gross_margin_percent: { type: ["number", "null"], minimum: 0, maximum: 100 },
+          reasoning: { type: "string" },
+          tradeoffs: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 5 },
+          best_for: { type: "string" },
+        },
+        required: ["strategy", "price", "expected_gross_margin_percent", "reasoning", "tradeoffs", "best_for"],
+      },
+    },
+    recommended_strategy: { type: "string", enum: ["fast_moving", "balanced", "higher_margin"] },
+    positioning_rationale: { type: "string" },
+    confidence: { type: "number", minimum: 0, maximum: 1 },
+    assumptions: { type: "array", items: { type: "string" }, maxItems: 8 },
+    missing_inputs: { type: "array", items: { type: "string" }, maxItems: 6 },
+  },
+  required: ["positioning", "currency", "options", "recommended_strategy", "positioning_rationale", "confidence", "assumptions", "missing_inputs"],
+} as const;
+
 const pricingSuggestionJsonSchema = {
   type: "object",
   additionalProperties: false,
@@ -334,6 +389,7 @@ export async function analyseProduct(options: {
       "You are Aava, an expert commerce operator for small Indian fashion sellers.",
       "Study every product photo and use the merchant's words as supporting context.",
       "Describe only visible or merchant-confirmed facts. Never invent fabric composition, weave, artisan, region, certification, included pieces, or care requirements.",
+      "Explain occasion fit and identify likely target customers using only shopping needs, life stage, wearing contexts and style preferences. Never infer caste, religion, health, income, or other sensitive traits.",
       "Use null when a nullable attribute cannot be verified, explain uncertainty through confidence scores, and write premium but factual Indian ecommerce copy.",
       "Pricing must be an INR recommendation, not a verified valuation. State assumptions and rely on visible construction, supplied costs, and merchant context.",
       transcript ? `Merchant voice-note transcript: ${transcript}` : "No voice note was supplied.",
@@ -373,6 +429,70 @@ export async function generatePricingSuggestion(options: {
   }
 
   return { suggestion, model: openAIModels.text };
+}
+
+export async function generatePricingOptions(options: {
+  product: ProductKnowledge;
+  positioning: MerchantPositioning;
+  costPrice?: number;
+  targetMarginPercent?: number;
+  merchantContext?: string;
+  context?: AavaRequestContext;
+}) {
+  const positionGuidance: Record<MerchantPositioning, string> = {
+    budget: "Prioritize accessibility, faster conversion and credible value without implying poor quality.",
+    mid: "Balance perceived quality, healthy margin and everyday or occasion value for the mainstream market.",
+    premium: "Support a higher perceived-value position using only verified craftsmanship, materials and distinctiveness.",
+  };
+
+  const pricing = await structuredResponse({
+    name: "aava_pricing_options",
+    description: "Three explainable INR pricing strategies within a merchant-selected market position",
+    schema: pricingOptionsJsonSchema,
+    validator: pricingOptionsSchema,
+    context: options.context,
+    prompt: [
+      "Create exactly three distinct INR price options for this Indian fashion product.",
+      `Merchant positioning: ${options.positioning}. ${positionGuidance[options.positioning]}`,
+      "The three strategies must be fast_moving (lower price for conversion), balanced (quality-value and margin), and higher_margin (upper defensible price). Prices must increase in that order while remaining consistent with the selected positioning.",
+      "Choose one recommended strategy. Explain product-specific reasoning and honest tradeoffs. Do not claim live competitor research or guaranteed demand.",
+      "If cost price is unknown, return null margins and list cost price as a missing input. Never invent a cost.",
+      `AI product understanding: ${compactJson(options.product, 40_000)}`,
+      options.costPrice === undefined ? "Merchant cost price: unknown" : `Merchant cost price: INR ${options.costPrice}`,
+      options.targetMarginPercent === undefined ? "Target gross margin: unknown" : `Target gross margin: ${options.targetMarginPercent}%`,
+      options.merchantContext ? `Merchant pricing context: ${options.merchantContext}` : "Merchant pricing context: none",
+    ].join("\n\n"),
+  });
+
+  if (pricing.positioning !== options.positioning) {
+    throw new Error("OpenAI returned pricing for the wrong merchant position");
+  }
+
+  const byStrategy = new Map(pricing.options.map((option) => [option.strategy, option]));
+  const fast = byStrategy.get("fast_moving");
+  const balanced = byStrategy.get("balanced");
+  const margin = byStrategy.get("higher_margin");
+  if (!fast || !balanced || !margin || !(fast.price < balanced.price && balanced.price < margin.price)) {
+    throw new Error("OpenAI returned invalid or unordered pricing options");
+  }
+  if (!byStrategy.has(pricing.recommended_strategy)) {
+    throw new Error("OpenAI recommended an unknown pricing strategy");
+  }
+  if (options.costPrice !== undefined && pricing.options.some((option) => option.price < options.costPrice!)) {
+    throw new Error("OpenAI returned a price below the merchant cost");
+  }
+
+  const normalizedPricing: PricingOptions = {
+    ...pricing,
+    options: pricing.options.map((option) => ({
+      ...option,
+      expected_gross_margin_percent: options.costPrice === undefined
+        ? null
+        : Math.round(((option.price - options.costPrice) / option.price) * 1_000) / 10,
+    })),
+  };
+
+  return { pricing: normalizedPricing, model: openAIModels.text };
 }
 
 export async function writeListingCopy(options: {

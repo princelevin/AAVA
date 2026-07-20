@@ -59,6 +59,8 @@ The app runs at `http://localhost:3000`.
 
 - `POST /api/products/intake` — accepts authenticated multipart photo and voice-note uploads, creates a draft product, and queues background AI analysis.
 - `GET /api/products/intake?jobId=...` — returns the authenticated merchant's analysis-job status.
+- `POST /api/products/:productId/analysis` — downloads the merchant's stored photos, creates a new deep-understanding version, and updates the product's current AI snapshot.
+- `POST /api/products/:productId/pricing-options` — combines the current approved-or-pending understanding with a `budget`, `mid`, or `premium` position and returns three saved pricing strategies.
 - `POST /api/ai/transcribe` — converts a recorded voice note to text with Whisper.
 - `POST /api/ai/analyze` — sends up to six photos plus seller context to the Responses API and returns a strict product schema.
 - `POST /api/ai/generate-image` — creates a vertical catalog image and stores it in Supabase Storage when configured.
@@ -79,6 +81,26 @@ curl -X POST http://localhost:3000/api/products/intake \
 
 The background task downloads the new private files, transcribes the voice note, runs product analysis, writes normalized analysis/listing/pricing versions, updates the product snapshot, and marks the job `completed` or `failed`.
 
+### Deep analysis and pricing requests
+
+Both routes require a signed-in Supabase merchant and verify that the product belongs to that merchant. Deep analysis has no request body:
+
+```bash
+curl -X POST http://localhost:3000/api/products/PRODUCT_UUID/analysis \
+  -b supabase-session-cookies.txt
+```
+
+Pricing requires a positioning choice. Cost and target margin are optional but improve the recommendation:
+
+```bash
+curl -X POST http://localhost:3000/api/products/PRODUCT_UUID/pricing-options \
+  -b supabase-session-cookies.txt \
+  -H 'Content-Type: application/json' \
+  -d '{"positioning":"mid","costPrice":1800,"targetMarginPercent":35}'
+```
+
+The response contains exactly three increasing strategies: `fast_moving`, `balanced`, and `higher_margin`. The complete result is also stored as a pending `product_price_versions` version so it can enter the merchant review flow. These options use product attributes and merchant inputs; they do not claim to be live market research.
+
 All OpenAI operations are centralized in `lib/openai/aava.ts`. It exposes typed helpers for product analysis, pricing, listing copy, catalog image generation, generated-image fidelity checks, Whisper transcription, and natural-language product search. Keep this module in server code only.
 
 `dall-e-3` is prompt-only and cannot receive the original product photo as a reference image. Aava therefore generates from the structured product description and uses `gpt-4.1` to compare the output against the originals before merchant approval. For production-grade image identity preservation, switch the image model to one that supports image editing/reference inputs.
@@ -87,7 +109,7 @@ All OpenAI operations are centralized in `lib/openai/aava.ts`. It exposes typed 
 
 The Supabase schema keeps `products` as the current storefront snapshot and stores AI work in append-only versions:
 
-- `product_ai_analyses` for fabric, colors, occasion, style, pattern, weave, embellishments, confidence, and raw model output.
+- `product_ai_analyses` for fabric, colors, occasion reasoning, style, pattern, weave, embellishments, non-sensitive target-customer guidance, selling points, confidence, and raw model output.
 - `product_listing_versions` for generated titles, descriptions, captions, hashtags, alt text, and image prompts.
 - `product_price_versions` for AI price ranges, recommendations, merchant overrides, rationale, and confidence.
 - `product_media` for original and generated image metadata, with bytes stored in Supabase Storage.

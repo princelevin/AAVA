@@ -9,7 +9,7 @@ The schema separates the current product snapshot from versioned AI work. This l
 | `seller_profiles` | Merchant identity and storefront settings. |
 | `products` | Product ownership, SKU, lifecycle status, and the currently selected storefront fields. |
 | `product_media` | Metadata for every original upload and AI-generated image. File bytes live in Supabase Storage. |
-| `product_ai_analyses` | Versioned understanding of fabric, colors, occasion, style, pattern, weave, embellishments, silhouette, care, confidence, and the raw model result. |
+| `product_ai_analyses` | Versioned understanding of fabric, colors, occasion reasoning, style, pattern, weave, embellishments, silhouette, care, non-sensitive target customer, selling points, confidence, and the raw model result. |
 | `product_listing_versions` | Versioned AI-generated title, description, caption, hashtags, alt text, and catalog-image prompt. |
 | `product_price_versions` | Versioned AI price ranges, recommendations, merchant overrides, rationale, and confidence. |
 | `merchant_content_reviews` | Append-only approvals and rejections, including timestamp, reviewer, feedback, and field-level feedback. |
@@ -75,4 +75,4 @@ After linking the Supabase CLI to a project:
 supabase db push
 ```
 
-For a brand-new project, both migration files run in timestamp order.
+For a brand-new project, all migration files run in timestamp order.
