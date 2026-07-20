@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { merchantIdentity } from "@/lib/merchant";
 
 type Lever = { title: string; action: string; why: string; expected_impact: string; priority: "high" | "medium" | "test"; metric_to_watch: string; evidence: "merchant_data" | "catalog_signal" | "hypothesis" };
 type GrowthPlan = { headline: string; summary: string; gap_amount: number; gap_percent: number; levers: Lever[]; weekly_focus: string[] };
@@ -118,7 +119,7 @@ export default function GrowthDashboardPage() {
         <Link href="/" className="growth-brand"><span>आ</span><strong>aava</strong></Link><small>Your commerce saathi</small>
         <nav><Link href="/"><span>⌂</span>Home</Link><Link href="/"><span>▦</span>Products</Link><Link href="/products/new"><span>✦</span>AI Studio</Link><Link href="/shop"><span>◫</span>Storefront</Link><Link href="/growth" className="active"><span>↗</span>Growth</Link></nav>
         <div className="growth-side-note"><span>✦</span><strong>Aava is watching</strong><p>Catalog signals and sales patterns refresh as new data arrives.</p></div>
-        <div className="growth-profile"><span>M</span><div><strong>Meera Shah</strong><small>Vanya by Meera</small></div></div>
+        <div className="growth-profile"><span>M</span><div><strong>{merchantIdentity.name}</strong><small>{merchantIdentity.boutiqueName}</small></div></div>
       </aside>
 
       <main className="growth-main">

@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { merchantIdentity } from "@/lib/merchant";
 
 type Storefront = {
   businessName: string;
@@ -60,9 +61,9 @@ function titleCase(value?: string | null) {
 
 function Brand({ storefront }: { storefront: Storefront | null }) {
   if (storefront) {
-    return <Link className="shop-logo merchant" href="/shop"><span>{storefront.businessName.slice(0, 1)}</span><div><strong>{storefront.businessName}</strong><small>{storefront.city ? `Made in ${storefront.city}` : "Independent Indian fashion"}</small></div></Link>;
+    return <Link className="shop-logo merchant" href="/shop"><span>{storefront.businessName.slice(0, 1)}</span><div><strong>{storefront.businessName}</strong><small>{storefront.displayName ? `by ${storefront.displayName}` : storefront.city ? `Made in ${storefront.city}` : "Independent Indian fashion"}</small></div></Link>;
   }
-  return <Link className="shop-logo" href="/shop"><span>आ</span><div><strong>AAVA EDIT</strong><small>Independent Indian fashion</small></div></Link>;
+  return <Link className="shop-logo merchant" href="/shop"><span>M</span><div><strong>{merchantIdentity.boutiqueName}</strong><small>by {merchantIdentity.name}</small></div></Link>;
 }
 
 export default function ShopPage() {

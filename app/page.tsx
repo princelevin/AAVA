@@ -3,6 +3,7 @@
 import { ChangeEvent, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ProductAnalysis } from "@/lib/ai/product";
+import { merchantIdentity } from "@/lib/merchant";
 
 type View = "home" | "products" | "studio" | "storefront" | "growth";
 type AgentState = "empty" | "ready" | "working" | "draft" | "published";
@@ -225,7 +226,7 @@ export default function Home() {
         </div>
         <div className="profile-row">
           <span className="avatar">M</span>
-          <span><strong>Meera Shah</strong><small>Vanya by Meera</small></span>
+          <span><strong>{merchantIdentity.name}</strong><small>{merchantIdentity.boutiqueName}</small></span>
           <button aria-label="Open account menu">•••</button>
         </div>
       </aside>
@@ -249,8 +250,8 @@ export default function Home() {
           <div className="page home-page">
             <section className="welcome-row">
               <div>
-                <p className="eyebrow">NAMASTE, MEERA</p>
-                <h1>Your shop is quietly growing.</h1>
+                <p className="eyebrow">{`NAMASTE, ${merchantIdentity.name.toUpperCase()}`}</p>
+                <h1>{`${merchantIdentity.boutiqueName} is quietly growing.`}</h1>
                 <p>Aava has prepared today’s work. You’re one listing away from a fresh collection.</p>
               </div>
               <div className="day-chip"><span>20</span>JUL</div>
@@ -488,7 +489,7 @@ function DraftResult({
 
   return (
     <div className="draft-result">
-      <div className="draft-top"><div><p className="eyebrow">YOUR LISTING IS READY</p><h2>Beautiful work, Meera.</h2></div><span>{Math.round(draft.price_suggestion.confidence * 100)}% confident</span></div>
+      <div className="draft-top"><div><p className="eyebrow">YOUR LISTING IS READY</p><h2>Beautiful work, {merchantIdentity.name}.</h2></div><span>{Math.round(draft.price_suggestion.confidence * 100)}% confident</span></div>
       <div className="draft-body">
         <div className={imageUrl ? "draft-image user-draft-image" : "draft-image catalog-image position-left"}>
           {imageUrl && <img src={imageUrl} alt={draft.title} />}
@@ -517,10 +518,10 @@ function Storefront({ onBack }: { onBack: () => void }) {
   return (
     <div className="storefront-page">
       <div className="store-preview-bar"><button onClick={onBack}>← Back to Aava</button><span><i /> Your storefront is live</span><button>Copy shop link</button></div>
-      <header className="shop-header"><div className="shop-brand"><span>VM</span><div><strong>VANYA</strong><small>by Meera</small></div></div><nav><a href="#collection">New arrivals</a><a href="#collection">Sarees</a><a href="#collection">Kurta sets</a><a href="#about">Our story</a></nav><button>◉ WhatsApp us</button></header>
+      <header className="shop-header"><div className="shop-brand"><span>M</span><div><strong>{merchantIdentity.boutiqueName.toUpperCase()}</strong><small>by {merchantIdentity.name}</small></div></div><nav><a href="#collection">New arrivals</a><a href="#collection">Sarees</a><a href="#collection">Kurta sets</a><a href="#about">Our story</a></nav><button>◉ WhatsApp us</button></header>
       <section className="shop-hero"><div><p>THE MONSOON EDIT</p><h1>Made slowly.<br />Worn beautifully.</h1><span>Thoughtful Indian wear, handpicked from weavers and makers across the country.</span><a href="#collection">Explore the collection →</a></div><div className="shop-hero-image catalog-image position-left"><span>New arrival</span></div></section>
       <section className="shop-collection" id="collection"><p>FRESHLY ADDED</p><h2>Pieces you’ll keep reaching for</h2><div className="shop-grid">{products.map((product) => <article key={product.name}><div className={`catalog-image position-${product.position}`}><button aria-label={`Save ${product.name}`}>♡</button></div><h3>{product.name}</h3><p>{product.meta.split("·")[0]}</p><strong>{product.price}</strong><button className="order-button">Enquire on WhatsApp</button></article>)}</div></section>
-      <section className="shop-story" id="about"><p>“Every piece in Vanya is chosen the way I would choose for a friend—with care, honesty, and a love for Indian craft.”</p><span>— Meera, Ahmedabad</span></section>
+      <section className="shop-story" id="about"><p>“Every piece in {merchantIdentity.boutiqueName} is chosen the way I would choose for a friend—with care, honesty, and a love for Indian craft.”</p><span>— {merchantIdentity.name}</span></section>
     </div>
   );
 }

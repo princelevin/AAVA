@@ -19,7 +19,8 @@ test("server-renders the Aava merchant application", async () => {
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
   const html = await response.text();
   assert.match(html, /<title>Aava — Your autonomous commerce saathi<\/title>/i);
-  assert.match(html, /Your shop is quietly growing/i);
+  assert.match(html, /Namaste, Manvitha/i);
+  assert.match(html, /Maanvi is quietly growing/i);
   assert.match(html, /class="app-shell"/i);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape/i);
 });

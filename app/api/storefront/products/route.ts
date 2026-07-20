@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { merchantIdentity } from "@/lib/merchant";
 import { searchProductsByNaturalLanguage, type SearchableProduct } from "@/lib/openai/aava";
 import { AAVA_TABLES, asRecord, asTextAssets, asTruthRecord, requireAavaAdmin } from "@/lib/supabase/aava";
 
 export const runtime = "nodejs";
 const querySchema = z.object({ q: z.string().trim().min(2).max(500).optional(), storefront: z.string().trim().min(1).max(80).regex(/^[a-zA-Z0-9_-]+$/).optional(), limit: z.coerce.number().int().min(1).max(30).default(12) });
 function apiError(message: string, status: number) { return NextResponse.json({ error: message }, { status }); }
-function businessName(id: string) { return id === "demo" ? "Aava Edit" : id.replaceAll(/[-_]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()); }
+function businessName(id: string) { return id === merchantIdentity.businessId ? merchantIdentity.boutiqueName : id.replaceAll(/[-_]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()); }
+function displayName(id: string) { return id === merchantIdentity.businessId ? merchantIdentity.name : null; }
 
 export async function GET(request: Request) {
   try {
@@ -18,7 +20,7 @@ export async function GET(request: Request) {
       .select("id, business_id, name, category, sku, selling_price, status, truth_record, text_assets, suggested_keywords, stock_quantity, created_at, updated_at")
       .eq("business_id", businessId).eq("status", "published").order("updated_at", { ascending: false }).limit(100);
     if (error) throw error;
-    if (!rows?.length) return NextResponse.json({ storefront: { businessName: businessName(businessId), storefrontSlug: businessId }, products: [], count: 0, totalMatched: 0, search: null });
+    if (!rows?.length) return NextResponse.json({ storefront: { businessName: businessName(businessId), displayName: displayName(businessId), storefrontSlug: businessId }, products: [], count: 0, totalMatched: 0, search: null });
     const ids = rows.map((row) => row.id);
     const { data: images, error: imageError } = await supabase.from(AAVA_TABLES.images).select("id, product_id, url, image_type, display_order, rejection_reason").in("product_id", ids).neq("image_type", "original").is("rejection_reason", null).order("display_order", { ascending: true });
     if (imageError) throw imageError;
@@ -36,7 +38,7 @@ export async function GET(request: Request) {
         category: product.category, fabric: analysis?.fabric ?? null, color: analysis?.color ?? null, work: analysis?.work ?? null, occasions: analysis?.occasions ?? [], styles: analysis?.styles ?? [],
         price: Number(product.selling_price), currency: "INR", priceRange: truth.pricing ? { min: truth.pricing.suggested_min, max: truth.pricing.suggested_max } : null,
         hashtags: text.hashtags ?? product.suggested_keywords ?? [], instagramCaptions: text.instagram_captions ?? [], images: productImages,
-        seller: { businessName: businessName(product.business_id), displayName: null, city: null, instagramHandle: null, storefrontSlug: product.business_id }, publishedAt: product.updated_at,
+        seller: { businessName: businessName(product.business_id), displayName: displayName(product.business_id), city: null, instagramHandle: null, storefrontSlug: product.business_id }, publishedAt: product.updated_at,
       }];
     });
     let search = null as null | Awaited<ReturnType<typeof searchProductsByNaturalLanguage>>["search"];
@@ -56,7 +58,7 @@ export async function GET(request: Request) {
       });
     }
     const visible = ordered.slice(0, query.limit);
-    const response = NextResponse.json({ storefront: { businessName: businessName(businessId), storefrontSlug: businessId }, products: visible, count: visible.length, totalMatched: ordered.length, search: search ? { query: query.q, interpretation: search.interpretation, filters: search.filters, unmatchedConstraints: search.unmatched_constraints, model: searchModel } : null });
+    const response = NextResponse.json({ storefront: { businessName: businessName(businessId), displayName: displayName(businessId), storefrontSlug: businessId }, products: visible, count: visible.length, totalMatched: ordered.length, search: search ? { query: query.q, interpretation: search.interpretation, filters: search.filters, unmatchedConstraints: search.unmatched_constraints, model: searchModel } : null });
     response.headers.set("Cache-Control", query.q ? "no-store" : "public, max-age=60, stale-while-revalidate=300");
     return response;
   } catch (error) {
