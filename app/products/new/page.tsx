@@ -45,6 +45,18 @@ function recordingFilename(mimeType: string) {
   return "aava-product-note.webm";
 }
 
+async function readApiResponse<T>(response: Response): Promise<T> {
+  const body = await response.text();
+  if (!body.trim()) {
+    throw new Error(`Aava received an empty server response (HTTP ${response.status}). Please try again.`);
+  }
+  try {
+    return JSON.parse(body) as T;
+  } catch {
+    throw new Error(`Aava received an invalid server response (HTTP ${response.status}). Please try again.`);
+  }
+}
+
 export default function CaptureProductPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -213,7 +225,7 @@ export default function CaptureProductPage() {
       const formData = new FormData();
       formData.append("audio", file);
       const response = await fetch("/api/ai/transcribe", { method: "POST", body: formData });
-      const result = await response.json() as TranscriptionResponse;
+      const result = await readApiResponse<TranscriptionResponse>(response);
       if (!response.ok || !result.text?.trim()) throw new Error(result.error ?? "Aava could not transcribe this recording.");
       setDescription(joinTranscript(transcriptBeforeRecordingRef.current, result.text));
       setError("");
@@ -337,7 +349,7 @@ export default function CaptureProductPage() {
         headers: { "Idempotency-Key": idempotencyKey.current },
         body: formData,
       });
-      const result = await response.json() as IntakeResponse;
+      const result = await readApiResponse<IntakeResponse>(response);
       if (!response.ok || !result.productId) throw new Error(result.error ?? "Aava could not create this product.");
       linkedProductId.current = result.productId;
       linkedJobId.current = result.analysisJobId;

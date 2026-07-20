@@ -44,3 +44,10 @@ test("keeps Supabase operations scoped to the supplied schema", async () => {
   assert.match(source, /audio/);
   assert.doesNotMatch(source, /product_media|product_ai_analyses|product_listing_versions|product_price_versions|product_ingestion_jobs|merchant_content_reviews|product-media|product-audio|storefront-media/);
 });
+
+test("handles empty API responses without exposing a JSON parser error", async () => {
+  const source = await readFile(new URL("../app/products/new/page.tsx", import.meta.url), "utf8");
+  assert.match(source, /readApiResponse/);
+  assert.match(source, /empty server response/);
+  assert.doesNotMatch(source, /response\.json\(\)/);
+});

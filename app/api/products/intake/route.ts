@@ -27,12 +27,13 @@ function apiTaskStatus(status: string | undefined) {
 }
 
 export async function POST(request: Request) {
-  const supabase = requireAavaAdmin();
   const businessId = businessIdFromRequest(request);
+  let supabase: ReturnType<typeof requireAavaAdmin> | null = null;
   let productId: string | undefined;
   const uploaded: Array<{ bucket: string; path: string }> = [];
 
   try {
+    supabase = requireAavaAdmin();
     if (!process.env.OPENAI_API_KEY) return apiError("OpenAI background analysis is not configured.", 503);
     const idempotencyKey = request.headers.get("idempotency-key")?.trim() || crypto.randomUUID();
     if (idempotencyKey.length > 128) return apiError("Idempotency-Key must be 128 characters or fewer.", 400);
@@ -120,9 +121,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ productId: product.id, productStatus: product.status, analysisJobId: task.id, analysisStatus: apiTaskStatus(task.status), idempotencyKey }, { status: 202 });
   } catch (error) {
     console.error("Aava product intake failed", { productId, error });
-    await Promise.all(uploaded.map((object) => supabase.storage.from(object.bucket).remove([object.path])));
-    if (productId) await supabase.from(AAVA_TABLES.products).delete().eq("id", productId);
-    return apiError("Aava could not save this product. Please try again.", 500);
+    if (supabase) {
+      const cleanupClient = supabase;
+      await Promise.all(uploaded.map((object) => cleanupClient.storage.from(object.bucket).remove([object.path])));
+      if (productId) await cleanupClient.from(AAVA_TABLES.products).delete().eq("id", productId);
+    }
+    const message = error instanceof Error && error.message.includes("Supabase")
+      ? "Product storage is not configured. Add the Supabase server credentials and try again."
+      : "Aava could not save this product. Please try again.";
+    return apiError(message, 500);
   }
 }
 
