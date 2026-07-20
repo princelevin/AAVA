@@ -768,3 +768,83 @@ export async function searchProductsByNaturalLanguage(options: {
     model: openAIModels.text,
   };
 }
+
+const growthPlanSchema = z.object({
+  headline: z.string().min(12).max(140),
+  summary: z.string().min(40).max(500),
+  gap_amount: z.number().min(0),
+  gap_percent: z.number().min(0),
+  levers: z.array(z.object({
+    title: z.string().min(8).max(100),
+    action: z.string().min(20).max(350),
+    why: z.string().min(20).max(350),
+    expected_impact: z.string().min(5).max(120),
+    priority: z.enum(["high", "medium", "test"]),
+    metric_to_watch: z.string().min(3).max(80),
+    evidence: z.enum(["merchant_data", "catalog_signal", "hypothesis"]),
+  })).min(3).max(5),
+  weekly_focus: z.array(z.string().min(10).max(160)).min(3).max(4),
+});
+
+const growthPlanJsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    headline: { type: "string" },
+    summary: { type: "string" },
+    gap_amount: { type: "number", minimum: 0 },
+    gap_percent: { type: "number", minimum: 0 },
+    levers: {
+      type: "array",
+      minItems: 3,
+      maxItems: 5,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          title: { type: "string" },
+          action: { type: "string" },
+          why: { type: "string" },
+          expected_impact: { type: "string" },
+          priority: { type: "string", enum: ["high", "medium", "test"] },
+          metric_to_watch: { type: "string" },
+          evidence: { type: "string", enum: ["merchant_data", "catalog_signal", "hypothesis"] },
+        },
+        required: ["title", "action", "why", "expected_impact", "priority", "metric_to_watch", "evidence"],
+      },
+    },
+    weekly_focus: { type: "array", items: { type: "string" }, minItems: 3, maxItems: 4 },
+  },
+  required: ["headline", "summary", "gap_amount", "gap_percent", "levers", "weekly_focus"],
+} as const;
+
+export type MerchantGrowthPlan = z.infer<typeof growthPlanSchema>;
+
+export async function analyseMerchantGrowth(options: {
+  currentRevenue: number;
+  revenueTarget: number;
+  metrics: Record<string, unknown>;
+  catalog: Array<Record<string, unknown>>;
+  context?: AavaRequestContext;
+}) {
+  const plan = await structuredResponse({
+    name: "aava_merchant_growth_plan",
+    description: "An evidence-grounded monthly growth plan for a small Indian fashion seller",
+    schema: growthPlanJsonSchema,
+    validator: growthPlanSchema,
+    context: options.context,
+    prompt: [
+      "Act as a practical commerce growth operator for a small Indian fashion seller.",
+      "Analyse the gap between current monthly revenue and the merchant's target, then recommend 3 to 5 specific, achievable levers.",
+      "Use exact price bands, product counts, categories, image types or conversion metrics only when the supplied evidence supports them.",
+      "Never invent orders, revenue, engagement uplift, conversion rates, customer segments or causal claims. If engagement or sales evidence is unavailable, label the recommendation as a hypothesis and phrase it as a test.",
+      "Prioritize actions the merchant can complete this week: catalog gaps, price architecture, content coverage, publishing cadence, and product presentation.",
+      `Current monthly revenue: INR ${options.currentRevenue}`,
+      `Monthly revenue target: INR ${options.revenueTarget}`,
+      `Merchant metrics: ${compactJson(options.metrics, 20_000)}`,
+      `Published catalog: ${compactJson(options.catalog, 30_000)}`,
+    ].join("\n\n"),
+  });
+
+  return { plan, model: openAIModels.text };
+}

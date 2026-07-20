@@ -4,7 +4,7 @@ import { ChangeEvent, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ProductAnalysis } from "@/lib/ai/product";
 
-type View = "home" | "products" | "studio" | "storefront";
+type View = "home" | "products" | "studio" | "storefront" | "growth";
 type AgentState = "empty" | "ready" | "working" | "draft" | "published";
 
 const products = [
@@ -189,6 +189,7 @@ export default function Home() {
     { id: "products", label: "Products", icon: "▦" },
     { id: "studio", label: "AI Studio", icon: "✦" },
     { id: "storefront", label: "Storefront", icon: "◫" },
+    { id: "growth", label: "Growth", icon: "↗" },
   ];
 
   return (
@@ -205,7 +206,7 @@ export default function Home() {
             <button
               key={item.id}
               className={view === item.id ? "nav-item active" : "nav-item"}
-              onClick={() => item.id === "storefront" ? router.push("/shop") : setView(item.id)}
+              onClick={() => item.id === "storefront" ? router.push("/shop") : item.id === "growth" ? router.push("/growth") : setView(item.id)}
             >
               <span aria-hidden="true">{item.icon}</span>
               {item.label}
