@@ -82,3 +82,14 @@ test("accepts browser recorder MIME types that include codec parameters", async 
   assert.match(source, /normalizeAudioMimeType\(voiceNote\.type\)/);
   assert.match(source, /audio\/webm;codecs=opus/);
 });
+
+test("keeps product imagery proportional and removes placeholder dashboard controls", async () => {
+  const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  const dashboard = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  assert.match(css, /Product media keeps its source ratio/);
+  assert.match(css, /\.customer-product-image img \{\s*width: 100%;\s*height: auto;\s*object-fit: contain;/);
+  assert.match(css, /\.customer-product-card:hover \.customer-product-image img \{ transform: none; \}/);
+  assert.match(css, /\.catalog-image \{ aspect-ratio: 1 \/ 2;/);
+  assert.match(css, /\.hero-photo img \{ position: relative; width: 100%; height: auto;/);
+  assert.doesNotMatch(dashboard, /Aava is learning|View your plan|className="language"|className="notification"|Open account menu/);
+});

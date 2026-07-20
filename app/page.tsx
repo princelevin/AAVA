@@ -217,17 +217,9 @@ export default function Home() {
         </nav>
 
         <div className="sidebar-grow" />
-        <div className="plan-card">
-          <div className="plan-icon">✦</div>
-          <strong>Aava is learning</strong>
-          <p>4 of 10 AI listings used this month</p>
-          <div className="meter"><span /></div>
-          <button>View your plan</button>
-        </div>
-        <div className="profile-row">
+        <div className="profile-row" aria-label={`${merchantIdentity.name}, ${merchantIdentity.boutiqueName}`}>
           <span className="avatar">M</span>
           <span><strong>{merchantIdentity.name}</strong><small>{merchantIdentity.boutiqueName}</small></span>
-          <button aria-label="Open account menu">•••</button>
         </div>
       </aside>
 
@@ -238,8 +230,6 @@ export default function Home() {
             <p>{view === "storefront" ? "Your public shop" : "Monday, 20 July"}</p>
           </div>
           <div className="top-actions">
-            <button className="language">EN <span>⌄</span></button>
-            <button className="notification" aria-label="Notifications">♢<i /></button>
             <button className="primary compact" onClick={() => router.push("/products/new")}>
               <span>＋</span> Add product
             </button>
