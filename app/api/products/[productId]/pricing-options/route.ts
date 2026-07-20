@@ -1,140 +1,48 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { generatePricingOptions } from "@/lib/openai/aava";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
+import { AAVA_TABLES, asTruthRecord, businessIdFromRequest, requireAavaAdmin, safeTaskError } from "@/lib/supabase/aava";
 
 export const runtime = "nodejs";
-
 const paramsSchema = z.object({ productId: z.string().uuid() });
-const requestSchema = z.object({
-  positioning: z.enum(["budget", "mid", "premium"]),
-  costPrice: z.number().nonnegative().optional(),
-  targetMarginPercent: z.number().min(0).max(100).optional(),
-  merchantContext: z.string().trim().max(2_000).optional(),
-});
+const requestSchema = z.object({ positioning: z.enum(["budget", "mid", "premium"]), costPrice: z.number().nonnegative().optional(), targetMarginPercent: z.number().min(0).max(100).optional(), merchantContext: z.string().trim().max(2_000).optional() });
+function apiError(message: string, status: number) { return NextResponse.json({ error: message }, { status }); }
 
-function apiError(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status });
-}
-
-export async function POST(
-  request: Request,
-  context: { params: Promise<{ productId: string }> },
-) {
+export async function POST(request: Request, context: { params: Promise<{ productId: string }> }) {
+  const supabase = requireAavaAdmin();
+  let taskId: string | undefined;
   try {
-    const [{ productId }, body] = await Promise.all([
-      context.params.then((params) => paramsSchema.parse(params)),
-      request.json().then((value) => requestSchema.parse(value)),
-    ]);
-
-    const supabase = await createClient();
-    const { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
-    const sellerId = claimsData?.claims?.sub;
-    if (claimsError || !sellerId) return apiError("Sign in before generating pricing.", 401);
-
-    const admin = createAdminClient();
-    if (!admin || !process.env.OPENAI_API_KEY) return apiError("AI pricing is not configured.", 503);
-
-    const { data: product, error: productError } = await supabase
-      .from("products")
-      .select("id, seller_id, title, status")
-      .eq("id", productId)
-      .eq("seller_id", sellerId)
-      .maybeSingle();
-    if (productError) throw productError;
+    const [{ productId }, body] = await Promise.all([context.params.then((params) => paramsSchema.parse(params)), request.json().then((value) => requestSchema.parse(value))]);
+    const businessId = businessIdFromRequest(request);
+    if (!process.env.OPENAI_API_KEY) return apiError("AI pricing is not configured.", 503);
+    const { data: product, error } = await supabase.from(AAVA_TABLES.products).select("id, business_id, name, cost_price, truth_record").eq("id", productId).eq("business_id", businessId).maybeSingle();
+    if (error) throw error;
     if (!product) return apiError("Product not found.", 404);
+    const truth = asTruthRecord(product.truth_record);
+    if (!truth.analysis || truth.analysis_status !== "completed") return apiError("Complete product analysis before generating pricing options.", 409);
 
-    const { data: analysis, error: analysisError } = await admin
-      .from("product_ai_analyses")
-      .select("id, version, status, raw_response, category, fabric, primary_color, colors, occasions, styles, target_customer, selling_points, confidence_scores")
-      .eq("product_id", productId)
-      .eq("is_current", true)
-      .maybeSingle();
-    if (analysisError) throw analysisError;
-    if (!analysis || analysis.status !== "completed") {
-      return apiError("Complete product analysis before generating pricing options.", 409);
-    }
-
-    const productUnderstanding = analysis.raw_response && Object.keys(analysis.raw_response).length > 0
-      ? analysis.raw_response
-      : {
-          title: product.title,
-          category: analysis.category,
-          fabric: analysis.fabric,
-          color: analysis.primary_color,
-          colors: analysis.colors,
-          occasions: analysis.occasions,
-          styles: analysis.styles,
-          target_customer: analysis.target_customer,
-          selling_points: analysis.selling_points,
-          confidence_scores: analysis.confidence_scores,
-        };
-
-    const { pricing, model } = await generatePricingOptions({
-      product: productUnderstanding,
-      positioning: body.positioning,
-      costPrice: body.costPrice,
-      targetMarginPercent: body.targetMarginPercent,
-      merchantContext: body.merchantContext,
-      context: { safetyIdentifier: `aava-${sellerId}` },
-    });
-
-    const { data: latestPrice } = await admin.from("product_price_versions")
-      .select("version")
-      .eq("product_id", productId)
-      .order("version", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    const nextVersion = (latestPrice?.version ?? 0) + 1;
-
+    const { data: task, error: taskError } = await supabase.from(AAVA_TABLES.tasks).insert({ product_id: productId, task_type: "pricing", status: "running", result: { business_id: businessId, positioning: body.positioning } }).select("id").single();
+    if (taskError) throw taskError;
+    taskId = task.id;
+    const startedAt = Date.now();
+    await supabase.from(AAVA_TABLES.products).update({ status: "pricing", positioning: body.positioning, ...(body.costPrice !== undefined ? { cost_price: body.costPrice } : {}) }).eq("id", productId);
+    const storedCost = Number(product.cost_price);
+    const effectiveCost = body.costPrice ?? (storedCost > 0 ? storedCost : undefined);
+    const { pricing, model } = await generatePricingOptions({ product: truth.analysis, positioning: body.positioning, costPrice: effectiveCost, targetMarginPercent: body.targetMarginPercent, merchantContext: body.merchantContext, context: { safetyIdentifier: `aava-${businessId}` } });
     const recommended = pricing.options.find((option) => option.strategy === pricing.recommended_strategy);
     if (!recommended) throw new Error("Recommended pricing option is missing");
     const prices = pricing.options.map((option) => option.price);
-
-    const { data: priceVersion, error: priceInsertError } = await admin.from("product_price_versions").insert({
-      product_id: productId,
-      analysis_id: analysis.id,
-      version: nextVersion,
-      source: "ai_suggestion",
-      currency: "INR",
-      cost_price: body.costPrice ?? null,
-      suggested_min: Math.min(...prices),
-      suggested_max: Math.max(...prices),
-      recommended_price: recommended.price,
-      rationale: pricing.positioning_rationale,
-      confidence: pricing.confidence,
-      market_inputs: {
-        positioning: body.positioning,
-        options: pricing.options,
-        recommended_strategy: pricing.recommended_strategy,
-        assumptions: pricing.assumptions,
-        missing_inputs: pricing.missing_inputs,
-        analysis_version: analysis.version,
-        target_margin_percent: body.targetMarginPercent ?? null,
-        merchant_context: body.merchantContext ?? null,
-      },
-      review_status: "pending",
-      is_current: true,
-    }).select("id").single();
-
-    if (priceInsertError) {
-      if (priceInsertError.code === "23505") return apiError("A newer pricing version was created. Please retry.", 409);
-      throw priceInsertError;
-    }
-
-    return NextResponse.json({
-      productId,
-      analysisId: analysis.id,
-      analysisVersion: analysis.version,
-      pricingVersionId: priceVersion.id,
-      pricingVersion: nextVersion,
-      status: "pending",
-      model,
-      ...pricing,
-    }, { status: 201 });
+    const createdAt = new Date().toISOString();
+    const pricingRecord = { ...pricing, id: productId, suggested_min: Math.min(...prices), suggested_max: Math.max(...prices), recommended_price: recommended.price, model, created_at: createdAt, merchant_context: body.merchantContext ?? null, target_margin_percent: body.targetMarginPercent ?? null };
+    const { error: updateError } = await supabase.from(AAVA_TABLES.products).update({
+      cost_price: effectiveCost ?? 0, selling_price: recommended.price, positioning: body.positioning, status: "generating", truth_record: { ...truth, pricing: pricingRecord },
+    }).eq("id", productId);
+    if (updateError) throw updateError;
+    await supabase.from(AAVA_TABLES.tasks).update({ status: "done", duration_ms: Date.now() - startedAt, result: { business_id: businessId, pricing: pricingRecord } }).eq("id", task.id);
+    return NextResponse.json({ productId, analysisId: productId, analysisVersion: 1, pricingVersionId: productId, pricingVersion: 1, status: "pending", model, ...pricing }, { status: 201 });
   } catch (error) {
     console.error("Aava pricing options failed", error);
+    if (taskId) await supabase.from(AAVA_TABLES.tasks).update({ status: "failed", error: safeTaskError(error) }).eq("id", taskId);
     if (error instanceof z.ZodError) return apiError("Use a valid product ID and positioning: budget, mid or premium.", 400);
     return apiError("Aava could not generate pricing options.", 502);
   }

@@ -1,99 +1,78 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
+import { AAVA_TABLES, asRecord, asTextAssets, asTruthRecord, businessIdFromRequest, requireAavaAdmin } from "@/lib/supabase/aava";
 
 export const runtime = "nodejs";
-
 const paramsSchema = z.object({ productId: z.string().uuid() });
+function apiError(message: string, status: number) { return NextResponse.json({ error: message }, { status }); }
+type ReviewDecision = { targetType?: string; targetId?: string; decision?: string };
 
-function apiError(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status });
+function taskStatus(status?: string) {
+  if (status === "done") return "completed";
+  if (status === "pending") return "queued";
+  return status ?? "queued";
 }
 
-export async function GET(
-  request: Request,
-  context: { params: Promise<{ productId: string }> },
-) {
+export async function GET(request: Request, context: { params: Promise<{ productId: string }> }) {
   try {
     const { productId } = paramsSchema.parse(await context.params);
-    const supabase = await createClient();
-    const { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
-    const sellerId = claimsData?.claims?.sub;
-    if (claimsError || !sellerId) return apiError("Sign in to open this product workflow.", 401);
-
-    const admin = createAdminClient();
-    if (!admin) return apiError("Product workflow storage is not configured.", 503);
-
-    const { data: product, error: productError } = await supabase.from("products")
-      .select("id, seller_id, title, category, fabric, color, work, occasions, price, price_min, price_max, status, sku, ai_confidence, created_at")
-      .eq("id", productId)
-      .eq("seller_id", sellerId)
-      .maybeSingle();
-    if (productError) throw productError;
-    if (!product) return apiError("Product not found.", 404);
-
-    const requestedJobId = new URL(request.url).searchParams.get("jobId");
-    let jobQuery = admin.from("product_ingestion_jobs")
-      .select("id, status, attempts, error_message, created_at, started_at, completed_at")
-      .eq("product_id", productId);
-    if (requestedJobId) jobQuery = jobQuery.eq("id", requestedJobId);
-
-    const [analysisResult, pricingResult, listingResult, mediaResult, jobResult] = await Promise.all([
-      admin.from("product_ai_analyses")
-        .select("id, status, review_status, raw_response, category, fabric, primary_color, colors, occasions, styles, target_customer, selling_points, confidence_scores, source_voice_transcript, seller_context")
-        .eq("product_id", productId)
-        .eq("is_current", true)
-        .maybeSingle(),
-      admin.from("product_price_versions")
-        .select("id, currency, cost_price, suggested_min, suggested_max, recommended_price, merchant_price, rationale, confidence, market_inputs, review_status")
-        .eq("product_id", productId)
-        .eq("is_current", true)
-        .maybeSingle(),
-      admin.from("product_listing_versions")
-        .select("id, language, title, short_description, description, short_caption, instagram_captions, hashtags, generation_metadata, review_status")
-        .eq("product_id", productId)
-        .eq("is_current", true)
-        .maybeSingle(),
-      admin.from("product_media")
-        .select("id, origin, kind, storage_bucket, storage_path, alt_text, sort_order, review_status, fidelity_status, fidelity_score, fidelity_report")
-        .eq("product_id", productId)
-        .order("sort_order", { ascending: true }),
-      jobQuery.order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    const businessId = businessIdFromRequest(request);
+    const supabase = requireAavaAdmin();
+    const requestedTaskId = new URL(request.url).searchParams.get("jobId");
+    let taskQuery = supabase.from(AAVA_TABLES.tasks).select("id, status, result, error, duration_ms, created_at").eq("product_id", productId).eq("task_type", "product_analysis");
+    if (requestedTaskId) taskQuery = taskQuery.eq("id", requestedTaskId);
+    const [productResult, imageResult, taskResult, approvalResult] = await Promise.all([
+      supabase.from(AAVA_TABLES.products).select("id, business_id, name, category, sku, cost_price, selling_price, status, merchant_note, truth_record, text_assets, suggested_keywords, stock_quantity, positioning, created_at, updated_at").eq("id", productId).eq("business_id", businessId).maybeSingle(),
+      supabase.from(AAVA_TABLES.images).select("id, url, image_type, fidelity_score, fidelity_result, fidelity_passed, rejection_reason, display_order").eq("product_id", productId).order("display_order", { ascending: true }),
+      taskQuery.order("created_at", { ascending: false }).limit(1).maybeSingle(),
+      supabase.from(AAVA_TABLES.approvals).select("merchant_decision, checklist, decided_at").eq("product_id", productId).order("created_at", { ascending: false }).limit(1).maybeSingle(),
     ]);
-    if (analysisResult.error) throw analysisResult.error;
-    if (pricingResult.error) throw pricingResult.error;
-    if (listingResult.error) throw listingResult.error;
-    if (mediaResult.error) throw mediaResult.error;
-    if (jobResult.error) throw jobResult.error;
-
-    const media = await Promise.all((mediaResult.data ?? []).map(async (item) => {
-      const { data, error } = await admin.storage.from(item.storage_bucket).createSignedUrl(item.storage_path, 60 * 60);
-      if (error) throw error;
-      return {
-        id: item.id,
-        origin: item.origin,
-        type: item.kind.replace("_image", "").replace("product_photo", "original"),
-        imageUrl: data.signedUrl,
-        altText: item.alt_text,
-        reviewStatus: item.review_status,
-        fidelity: item.origin === "ai_generated" ? {
-          status: item.fidelity_status,
-          flagged: item.fidelity_status === "flagged",
-          score: item.fidelity_score,
-          report: item.fidelity_report,
-        } : null,
-      };
-    }));
+    if (productResult.error) throw productResult.error;
+    if (imageResult.error) throw imageResult.error;
+    if (taskResult.error) throw taskResult.error;
+    if (approvalResult.error) throw approvalResult.error;
+    const product = productResult.data;
+    if (!product) return apiError("Product not found.", 404);
+    const truth = asTruthRecord(product.truth_record);
+    const analysis = truth.analysis;
+    const textAssets = asTextAssets(product.text_assets);
+    const generated = (imageResult.data ?? []).filter((image) => image.image_type !== "original");
+    const checklist = asRecord(approvalResult.data?.checklist);
+    const decisions = Array.isArray(checklist.decisions) ? checklist.decisions as ReviewDecision[] : [];
+    const reviewStatus = (targetType: string, targetId: string) => decisions.find((item) => item.targetType === targetType && item.targetId === targetId)?.decision ?? "pending";
+    const targetCustomer = analysis?.target_customer && typeof analysis.target_customer === "object" ? analysis.target_customer.summary : null;
+    const pricing = truth.pricing;
+    const task = taskResult.data;
+    const taskPayload = asRecord(task?.result);
 
     return NextResponse.json({
-      product,
-      analysis: analysisResult.data,
-      pricing: pricingResult.data,
-      listing: listingResult.data,
-      originals: media.filter((item) => item.origin === "merchant_upload"),
-      generatedImages: media.filter((item) => item.origin === "ai_generated"),
-      ingestionJob: jobResult.data,
+      product: {
+        id: product.id, title: product.name, category: product.category, fabric: analysis?.fabric ?? null, color: analysis?.color ?? null,
+        work: analysis?.work ?? null, occasions: analysis?.occasions ?? [], status: product.status, sku: product.sku,
+        ai_confidence: analysis?.confidence_scores.overall ?? null, costPrice: Number(product.cost_price), sellingPrice: product.selling_price === null ? null : Number(product.selling_price), positioning: product.positioning,
+      },
+      analysis: analysis ? {
+        id: product.id, status: truth.analysis_status === "failed" ? "failed" : "completed", review_status: reviewStatus("analysis", product.id), raw_response: analysis,
+        category: analysis.category, fabric: analysis.fabric, primary_color: analysis.color, colors: analysis.colors, occasions: analysis.occasions, styles: analysis.styles,
+        target_customer: targetCustomer, selling_points: analysis.selling_points, confidence_scores: analysis.confidence_scores, source_voice_transcript: truth.transcript ?? null, seller_context: truth.seller_context ?? product.merchant_note,
+      } : null,
+      pricing: pricing ? {
+        id: product.id, currency: pricing.currency, cost_price: Number(product.cost_price), suggested_min: pricing.suggested_min, suggested_max: pricing.suggested_max,
+        recommended_price: pricing.recommended_price, rationale: pricing.positioning_rationale, confidence: pricing.confidence,
+        market_inputs: { options: pricing.options, recommended_strategy: pricing.recommended_strategy, assumptions: pricing.assumptions, missing_inputs: pricing.missing_inputs }, review_status: reviewStatus("pricing", product.id),
+      } : null,
+      listing: generated.length > 0 && textAssets.title ? {
+        id: product.id, language: textAssets.language ?? "en-IN", title: textAssets.title, short_description: textAssets.short_description ?? null,
+        description: textAssets.long_description ?? "", short_caption: textAssets.short_caption ?? null, instagram_captions: textAssets.instagram_captions ?? [],
+        hashtags: textAssets.hashtags ?? product.suggested_keywords ?? [], generation_metadata: { highlights: textAssets.highlights ?? [], tone: textAssets.tone, model: textAssets.model }, review_status: reviewStatus("listing", product.id),
+      } : null,
+      originals: (imageResult.data ?? []).filter((image) => image.image_type === "original").map((image) => ({ id: image.id, origin: "merchant_upload", type: "original", imageUrl: image.url, altText: product.name, reviewStatus: null, fidelity: null })),
+      generatedImages: generated.map((image) => ({
+        id: image.id, origin: "ai_generated", type: image.image_type, imageUrl: image.url,
+        altText: asRecord(textAssets.image_alt_texts)[image.image_type] ?? product.name, reviewStatus: reviewStatus("image", image.id),
+        fidelity: { status: image.fidelity_passed ? "passed" : "flagged", flagged: !image.fidelity_passed, score: image.fidelity_score === null ? null : Number(image.fidelity_score), report: image.fidelity_result },
+      })),
+      ingestionJob: task ? { id: task.id, status: taskStatus(task.status), attempts: 1, error_message: task.error, created_at: task.created_at, started_at: null, completed_at: task.status === "done" || task.status === "failed" ? taskPayload.completed_at ?? task.created_at : null } : null,
     });
   } catch (error) {
     console.error("Aava product workflow lookup failed", error);

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { generateListingImage } from "@/lib/openai/aava";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { AAVA_BUCKETS, AAVA_TABLES, publicObjectUrl, requireAavaAdmin } from "@/lib/supabase/aava";
 
 export const runtime = "nodejs";
 
@@ -21,24 +21,24 @@ export async function POST(request: Request) {
 
     const base64 = result.base64;
 
-    const supabase = createAdminClient();
-    if (!supabase) {
-      return NextResponse.json({ imageUrl: result.dataUrl, stored: false, model: result.model, revisedPrompt: result.revisedPrompt });
-    }
+    const supabase = requireAavaAdmin();
 
     const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
     const path = `generated/${productId ?? "unassigned"}/${crypto.randomUUID()}.png`;
-    const { error } = await supabase.storage.from("product-media").upload(path, bytes, {
+    const { error } = await supabase.storage.from(AAVA_BUCKETS.generated).upload(path, bytes, {
       contentType: "image/png",
       cacheControl: "31536000",
       upsert: false,
     });
 
     if (error) throw error;
-    const { data, error: signedUrlError } = await supabase.storage.from("product-media").createSignedUrl(path, 60 * 60);
-    if (signedUrlError) throw signedUrlError;
+    const imageUrl = publicObjectUrl(supabase, AAVA_BUCKETS.generated, path);
+    if (productId) {
+      const { error: imageError } = await supabase.from(AAVA_TABLES.images).insert({ product_id: productId, url: imageUrl, image_type: "catalog", display_order: 0 });
+      if (imageError) throw imageError;
+    }
 
-    return NextResponse.json({ imageUrl: data.signedUrl, storagePath: path, stored: true, model: result.model, revisedPrompt: result.revisedPrompt });
+    return NextResponse.json({ imageUrl, storagePath: path, stored: true, model: result.model, revisedPrompt: result.revisedPrompt });
   } catch (error) {
     console.error("Aava catalog image generation failed", error);
     const message = error instanceof Error && error.message.includes("OPENAI_API_KEY")

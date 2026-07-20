@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { transcribeMerchantAudio } from "@/lib/openai/aava";
-import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
@@ -9,12 +8,6 @@ const AUDIO_TYPES = new Set(["audio/m4a", "audio/mp4", "audio/mpeg", "audio/wav"
 
 export async function POST(request: Request) {
   try {
-    const supabase = await createClient();
-    const { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
-    if (claimsError || !claimsData?.claims?.sub) {
-      return NextResponse.json({ error: "Sign in before transcribing a voice note." }, { status: 401 });
-    }
-
     const formData = await request.formData();
     const audio = formData.get("audio");
 
