@@ -93,3 +93,10 @@ test("keeps product imagery proportional and removes placeholder dashboard contr
   assert.match(css, /\.hero-photo img \{ position: relative; width: 100%; height: auto;/);
   assert.doesNotMatch(dashboard, /Aava is learning|View your plan|className="language"|className="notification"|Open account menu/);
 });
+
+test("keeps published storefront products visible while their catalog image is being prepared", async () => {
+  const source = await readFile(new URL("../app/api/storefront/products/route.ts", import.meta.url), "utf8");
+  assert.match(source, /const generatedImages = availableImages\.filter/);
+  assert.match(source, /generatedImages\.length \? generatedImages : originalImage \? \[originalImage\] : \[\]/);
+  assert.doesNotMatch(source, /if \(!productImages\.length\) return \[\]/);
+});

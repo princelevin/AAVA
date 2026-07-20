@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     if (error) throw error;
     if (!rows?.length) return NextResponse.json({ storefront: { businessName: businessName(businessId), displayName: displayName(businessId), storefrontSlug: businessId }, products: [], count: 0, totalMatched: 0, search: null });
     const ids = rows.map((row) => row.id);
-    const { data: images, error: imageError } = await supabase.from(AAVA_TABLES.images).select("id, product_id, url, image_type, display_order, rejection_reason").in("product_id", ids).neq("image_type", "original").is("rejection_reason", null).order("display_order", { ascending: true });
+    const { data: images, error: imageError } = await supabase.from(AAVA_TABLES.images).select("id, product_id, url, image_type, display_order, rejection_reason").in("product_id", ids).is("rejection_reason", null).order("display_order", { ascending: true });
     if (imageError) throw imageError;
     const grouped = new Map<string, typeof images>();
     for (const image of images ?? []) { const group = grouped.get(image.product_id) ?? []; group.push(image); grouped.set(image.product_id, group); }
@@ -31,8 +31,10 @@ export async function GET(request: Request) {
       const truth = asTruthRecord(product.truth_record);
       const analysis = truth.analysis;
       const text = asTextAssets(product.text_assets);
-      const productImages = (grouped.get(product.id) ?? []).map((image) => ({ id: image.id, type: image.image_type, altText: asRecord(text.image_alt_texts)[image.image_type] ?? product.name, url: image.url }));
-      if (!productImages.length) return [];
+      const availableImages = (grouped.get(product.id) ?? []).map((image) => ({ id: image.id, type: image.image_type, altText: asRecord(text.image_alt_texts)[image.image_type] ?? product.name, url: image.url }));
+      const generatedImages = availableImages.filter((image) => image.type !== "original");
+      const originalImage = availableImages.find((image) => image.type === "original");
+      const productImages = generatedImages.length ? generatedImages : originalImage ? [originalImage] : [];
       return [{
         id: product.id, sku: product.sku, title: text.title ?? product.name, shortDescription: text.short_description ?? null, description: text.long_description ?? analysis?.description ?? "",
         category: product.category, fabric: analysis?.fabric ?? null, color: analysis?.color ?? null, work: analysis?.work ?? null, occasions: analysis?.occasions ?? [], styles: analysis?.styles ?? [],
