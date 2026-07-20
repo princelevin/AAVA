@@ -20,9 +20,11 @@ The schema separates the current product snapshot from versioned AI work. This l
 
 ## Lifecycle
 
-Products use `draft → pending_approval → published → archived`. A rejection moves an unpublished product back to `draft`; an approval records the decision but never publishes automatically. Publishing remains an explicit merchant action.
+Products use `draft → pending_approval → published → archived`. A rejection moves an unpublished product back to `draft`. The review API publishes only when the merchant requests publication and the current analysis, copy, pricing, and image-review requirements are satisfied.
 
 AI analyses, listing copy, pricing suggestions, and generated images each carry their own `pending`, `approved`, or `rejected` review state. New AI attempts are inserted as new versions instead of overwriting earlier work.
+
+Rejected generated images remain in the immutable audit trail but do not block an otherwise ready product. Pending images block publication, and at least one approved generated image must be copied to `storefront-media` before the product can become public.
 
 ## Review examples
 

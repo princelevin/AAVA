@@ -62,6 +62,8 @@ The app runs at `http://localhost:3000`.
 - `POST /api/products/:productId/analysis` — downloads the merchant's stored photos, creates a new deep-understanding version, and updates the product's current AI snapshot.
 - `POST /api/products/:productId/pricing-options` — combines the current approved-or-pending understanding with a `budget`, `mid`, or `premium` position and returns three saved pricing strategies.
 - `POST /api/products/:productId/generate-assets` — generates catalog, lifestyle, and campaign images, checks each against the originals, and saves complete listing and Instagram copy for review.
+- `POST /api/products/:productId/review` — records immutable approvals or rejections per asset and publishes the product with a SKU once every requirement is satisfied.
+- `GET /api/storefront/products` — returns only published products, optionally scoped to a storefront and ranked from a natural-language customer search.
 - `POST /api/ai/transcribe` — converts a recorded voice note to text with Whisper.
 - `POST /api/ai/analyze` — sends up to six photos plus seller context to the Responses API and returns a strict product schema.
 - `POST /api/ai/generate-image` — creates a vertical catalog image and stores it in Supabase Storage when configured.
@@ -116,6 +118,38 @@ curl -X POST http://localhost:3000/api/products/PRODUCT_UUID/generate-assets \
 The route returns signed URLs for the clean catalog, lifestyle, and campaign images. Every image includes a `passed` or `flagged` fidelity status, score, and structured comparison report. It also returns a title, short and long descriptions, highlights, three Instagram caption angles, hashtags, and image alt text. Images and copy are stored with `pending` review status.
 
 Because `dall-e-3` accepts a written prompt rather than the original product photos, fidelity is checked after generation with the vision model. Treat flagged images as unsuitable for automatic publishing and send them through merchant review.
+
+### Review and publish
+
+Review the current analysis, listing, pricing, and each generated image by ID. Rejections require feedback. Send an `Idempotency-Key` when retrying the same review request:
+
+```bash
+curl -X POST http://localhost:3000/api/products/PRODUCT_UUID/review \
+  -b supabase-session-cookies.txt \
+  -H 'Idempotency-Key: review-product-001' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "publishWhenReady": true,
+    "decisions": [
+      {"targetType":"analysis","targetId":"ANALYSIS_UUID","decision":"approved"},
+      {"targetType":"listing","targetId":"LISTING_UUID","decision":"approved"},
+      {"targetType":"pricing","targetId":"PRICING_UUID","decision":"approved"},
+      {"targetType":"image","targetId":"IMAGE_UUID","decision":"approved"}
+    ]
+  }'
+```
+
+When the current analysis, listing, and pricing are approved, every generated image has been reviewed, and at least one image is approved, Aava assigns a stable SKU and publishes the product. Approved images are copied to the public `storefront-media` bucket. Rejected images remain in the audit history but are excluded from the storefront.
+
+### Customer storefront search
+
+The storefront route is public. Omit `storefront` to search across all sellers, or provide a seller's storefront slug:
+
+```bash
+curl 'http://localhost:3000/api/storefront/products?storefront=vanya-by-meera&q=something%20for%20a%20wedding%20under%202000&limit=12'
+```
+
+Only published products with approved current copy and pricing are candidates. GPT interprets the customer's request and ranks real product IDs; Aava then enforces the returned minimum and maximum price filters against the stored prices before responding.
 
 All OpenAI operations are centralized in `lib/openai/aava.ts`. It exposes typed helpers for product analysis, pricing, listing copy, catalog image generation, generated-image fidelity checks, Whisper transcription, and natural-language product search. Keep this module in server code only.
 
