@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { AAVA_TABLES, asRecord, asTextAssets, asTruthRecord, businessIdFromRequest, requireAavaAdmin } from "@/lib/supabase/aava";
+import { AAVA_TABLES, asRecord, asTextAssets, asTruthRecord, isAuthenticationError, requireBusinessId, requireAavaAdmin } from "@/lib/supabase/aava";
 
 export const runtime = "nodejs";
 const paramsSchema = z.object({ productId: z.string().uuid() });
@@ -16,7 +16,7 @@ function taskStatus(status?: string) {
 export async function GET(request: Request, context: { params: Promise<{ productId: string }> }) {
   try {
     const { productId } = paramsSchema.parse(await context.params);
-    const businessId = businessIdFromRequest(request);
+    const businessId = await requireBusinessId(request);
     const supabase = requireAavaAdmin();
     const requestedTaskId = new URL(request.url).searchParams.get("jobId");
     let taskQuery = supabase.from(AAVA_TABLES.tasks).select("id, status, result, error, duration_ms, created_at").eq("product_id", productId).eq("task_type", "product_analysis");
@@ -95,6 +95,7 @@ export async function GET(request: Request, context: { params: Promise<{ product
     });
   } catch (error) {
     console.error("Aava product workflow lookup failed", error);
+    if (isAuthenticationError(error)) return apiError("Sign in to view this product.", 401);
     if (error instanceof z.ZodError) return apiError("Invalid product ID.", 400);
     return apiError("Aava could not load this product workflow.", 500);
   }

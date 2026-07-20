@@ -2,7 +2,7 @@ import { after, NextResponse } from "next/server";
 import { AAVA_AUDIO_MIME_TYPES, normalizeAudioMimeType } from "@/lib/audio";
 import { isMerchantLanguage } from "@/lib/language";
 import { runProductAnalysisJob, type ProductAnalysisJob } from "@/lib/products/analyse-product-job";
-import { AAVA_BUCKETS, AAVA_TABLES, asRecord, businessIdFromRequest, publicObjectUrl, requireAavaAdmin } from "@/lib/supabase/aava";
+import { AAVA_BUCKETS, AAVA_TABLES, asRecord, isAuthenticationError, requireBusinessId, publicObjectUrl, requireAavaAdmin } from "@/lib/supabase/aava";
 
 export const runtime = "nodejs";
 
@@ -28,12 +28,13 @@ function apiTaskStatus(status: string | undefined) {
 }
 
 export async function POST(request: Request) {
-  const businessId = businessIdFromRequest(request);
+  let businessId = "";
   let supabase: ReturnType<typeof requireAavaAdmin> | null = null;
   let productId: string | undefined;
   const uploaded: Array<{ bucket: string; path: string }> = [];
 
   try {
+    businessId = await requireBusinessId(request);
     supabase = requireAavaAdmin();
     if (!process.env.OPENAI_API_KEY) return apiError("OpenAI background analysis is not configured.", 503);
     const idempotencyKey = request.headers.get("idempotency-key")?.trim() || crypto.randomUUID();
@@ -125,6 +126,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ productId: product.id, productStatus: product.status, analysisJobId: task.id, analysisStatus: apiTaskStatus(task.status), idempotencyKey }, { status: 202 });
   } catch (error) {
     console.error("Aava product intake failed", { productId, error });
+    if (isAuthenticationError(error)) return apiError("Sign in to add a product.", 401);
     if (supabase) {
       const cleanupClient = supabase;
       await Promise.all(uploaded.map((object) => cleanupClient.storage.from(object.bucket).remove([object.path])));
@@ -139,15 +141,19 @@ export async function POST(request: Request) {
 
 export async function GET(request: Request) {
   try {
+    const businessId = await requireBusinessId(request);
     const jobId = new URL(request.url).searchParams.get("jobId");
     if (!jobId) return apiError("jobId is required.", 400);
     const supabase = requireAavaAdmin();
     const { data, error } = await supabase.from(AAVA_TABLES.tasks).select("id, product_id, status, result, error, duration_ms, created_at").eq("id", jobId).single();
     if (error || !data) return apiError("Analysis task not found.", 404);
+    const { data: ownedProduct } = await supabase.from(AAVA_TABLES.products).select("id").eq("id", data.product_id).eq("business_id", businessId).maybeSingle();
+    if (!ownedProduct) return apiError("Analysis task not found.", 404);
     const result = asRecord(data.result);
     return NextResponse.json({ job: { id: data.id, product_id: data.product_id, analysis_id: data.product_id, status: apiTaskStatus(data.status), attempts: 1, error_message: data.error, created_at: data.created_at, started_at: null, completed_at: data.status === "done" || data.status === "failed" ? result.completed_at ?? data.created_at : null } });
   } catch (error) {
     console.error("Aava product task lookup failed", error);
+    if (isAuthenticationError(error)) return apiError("Sign in to view this analysis task.", 401);
     return apiError("Aava could not load this analysis task.", 500);
   }
 }

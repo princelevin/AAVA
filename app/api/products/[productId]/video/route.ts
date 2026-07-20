@@ -8,7 +8,8 @@ import {
   asRecord,
   asTextAssets,
   asTruthRecord,
-  businessIdFromRequest,
+  isAuthenticationError,
+  requireBusinessId,
   mimeTypeFromPath,
   publicObjectUrl,
   requireAavaAdmin,
@@ -69,7 +70,7 @@ function shareCopy(productName: string, price: number | null, textAssets: Return
   const salesCaption = textAssets.instagram_captions?.find((item) => item.angle === "sales")?.caption
     ?? textAssets.short_caption
     ?? textAssets.short_description
-    ?? `${productName}${price === null ? "" : ` — ₹${Math.round(price).toLocaleString("en-IN")}`}. Message Maanvi to know more.`;
+    ?? `${productName}${price === null ? "" : ` — ₹${Math.round(price).toLocaleString("en-IN")}`}. Message the boutique to know more.`;
   const sourceTags = textAssets.hashtags?.length
     ? textAssets.hashtags
     : textAssets.instagram_captions?.flatMap((item) => item.hashtags) ?? suggestedKeywords ?? [];
@@ -83,7 +84,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
   let posterPath: string | undefined;
   try {
     const { productId } = paramsSchema.parse(await context.params);
-    const businessId = businessIdFromRequest(request);
+    const businessId = await requireBusinessId(request);
     if (!process.env.OPENAI_API_KEY) return apiError("AI video generation is not configured.", 503);
     const [{ data: product, error: productError }, { data: approval, error: approvalError }, { data: images, error: imageError }] = await Promise.all([
       supabase.from(AAVA_TABLES.products).select("id, business_id, name, selling_price, status, truth_record, text_assets, suggested_keywords").eq("id", productId).eq("business_id", businessId).maybeSingle(),
@@ -167,6 +168,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
     return NextResponse.json({ productId, reel: publicReel(reel) }, { status: 202 });
   } catch (error) {
     console.error("Aava video generation failed to start", error);
+    if (isAuthenticationError(error)) return apiError("Sign in to generate a product video.", 401);
     if (posterPath) await supabase.storage.from(AAVA_BUCKETS.generated).remove([posterPath]);
     if (taskId) await supabase.from(AAVA_TABLES.tasks).update({ status: "failed", error: safeTaskError(error) }).eq("id", taskId);
     if (error instanceof z.ZodError) return apiError("Use a valid product ID.", 400);
@@ -178,7 +180,7 @@ export async function GET(request: Request, context: { params: Promise<{ product
   const supabase = requireAavaAdmin();
   try {
     const { productId } = paramsSchema.parse(await context.params);
-    const businessId = businessIdFromRequest(request);
+    const businessId = await requireBusinessId(request);
     const { data: product, error } = await supabase.from(AAVA_TABLES.products).select("id, business_id, truth_record").eq("id", productId).eq("business_id", businessId).maybeSingle();
     if (error) throw error;
     if (!product) return apiError("Product not found.", 404);
@@ -214,6 +216,7 @@ export async function GET(request: Request, context: { params: Promise<{ product
     return NextResponse.json({ productId, reel: publicReel(next) });
   } catch (error) {
     console.error("Aava video status lookup failed", error);
+    if (isAuthenticationError(error)) return apiError("Sign in to view this product video.", 401);
     if (error instanceof z.ZodError) return apiError("Use a valid product ID.", 400);
     return apiError(safeTaskError(error), 502);
   }

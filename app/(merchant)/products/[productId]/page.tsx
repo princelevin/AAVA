@@ -130,7 +130,7 @@ function preparedShareCaption(reel?: WorkflowData["reel"]) {
 }
 
 function Brand() {
-  return <Link href="/" className="capture-brand"><span>आ</span><strong>aava</strong></Link>;
+  return <Link href="/dashboard" className="capture-brand"><span>आ</span><strong>aava</strong></Link>;
 }
 
 export default function ProductWorkflowPage() {
@@ -609,7 +609,7 @@ function PublishedView({ productId, title, sku, initialReel }: { productId: stri
       <h1>{title}<br /><em>is ready to be discovered.</em></h1>
       <p>Aava saved your approved images, pricing and words to the storefront.</p>
       {sku && <span className="published-sku">SKU · {sku}</span>}
-      <div className="published-links"><Link href="/">Back to products</Link><Link href="/products/new?new=1">Add another product →</Link></div>
+      <div className="published-links"><Link href="/dashboard">Back to products</Link><Link href="/products/new?new=1">Add another product →</Link></div>
 
       <section className="reel-studio">
         <header><div><p className="capture-kicker"><span /> AAVA REEL STUDIO</p><h2>Turn this listing into<br /><em>a story in motion.</em></h2><p>One vertical 8-second product film, with subtle title and price overlays plus an original premium Indian-inspired soundtrack.</p></div><span className="reel-format"><b>9:16</b><small>REEL · STATUS</small></span></header>
@@ -618,7 +618,7 @@ function PublishedView({ productId, title, sku, initialReel }: { productId: stri
 
         {rendering && <div className="reel-rendering"><div className="reel-render-preview">{reel.posterUrl ? <img src={reel.posterUrl} alt="Aava Reel opening frame" /> : <span>आ</span>}<i /></div><div><small>VIDEO GENERATION IN PROGRESS</small><h3>Aava is directing the motion.</h3><p>The garment, text, lighting and soundtrack are being rendered together. This can take a few minutes; you can safely return later.</p><div className="reel-progress"><span style={{ width: `${Math.max(6, reel.progress ?? 0)}%` }} /></div><b>{Math.round(reel.progress ?? 0)}%</b></div></div>}
 
-        {reel.status === "ready" && reel.videoUrl && <div className="reel-ready"><div className="reel-video-wrap"><video src={reel.videoUrl} poster={reel.posterUrl ?? undefined} controls playsInline loop preload="metadata" /><span>8 SEC · 9:16 · WITH AUDIO</span></div><div className="reel-share-panel"><small>READY TO SHARE</small><h3>Your Reel is ready, Manvitha.</h3><p>Edit the prepared caption if you like. Aava never posts automatically—you make the final tap.</p><label><span>CAPTION & HASHTAGS</span><textarea value={shareCaption} onChange={(event) => setShareCaption(event.target.value)} maxLength={2_200} /><small>{shareCaption.length.toLocaleString("en-IN")} / 2,200</small></label><div className="reel-share-buttons"><button className="whatsapp" onClick={() => void share("whatsapp")}><span>◉</span> SHARE TO WHATSAPP</button><button className="instagram" onClick={() => void share("instagram")}><span>◎</span> SHARE TO INSTAGRAM</button></div><a href={reel.videoUrl} download>↓ Download MP4</a>{shareNotice && <p className="share-notice">✓ {shareNotice}</p>}</div></div>}
+        {reel.status === "ready" && reel.videoUrl && <div className="reel-ready"><div className="reel-video-wrap"><video src={reel.videoUrl} poster={reel.posterUrl ?? undefined} controls playsInline loop preload="metadata" /><span>8 SEC · 9:16 · WITH AUDIO</span></div><div className="reel-share-panel"><small>READY TO SHARE</small><h3>Your Reel is ready.</h3><p>Edit the prepared caption if you like. Aava never posts automatically—you make the final tap.</p><label><span>CAPTION & HASHTAGS</span><textarea value={shareCaption} onChange={(event) => setShareCaption(event.target.value)} maxLength={2_200} /><small>{shareCaption.length.toLocaleString("en-IN")} / 2,200</small></label><div className="reel-share-buttons"><button className="whatsapp" onClick={() => void share("whatsapp")}><span>◉</span> SHARE TO WHATSAPP</button><button className="instagram" onClick={() => void share("instagram")}><span>◎</span> SHARE TO INSTAGRAM</button></div><a href={reel.videoUrl} download>↓ Download MP4</a>{shareNotice && <p className="share-notice">✓ {shareNotice}</p>}</div></div>}
         {reelError && <p className="capture-error" role="alert"><span>!</span>{reelError}</p>}
         <footer>Sharing opens your device&apos;s share sheet when supported. If an app cannot accept the video directly, Aava downloads it and copies the caption for you.</footer>
       </section>
@@ -627,5 +627,5 @@ function PublishedView({ productId, title, sku, initialReel }: { productId: stri
 }
 
 function ErrorView({ error, productId }: { error: string; productId: string }) {
-  return <section className="workflow-error-page"><span>!</span><p className="capture-kicker"><i /> WORKFLOW PAUSED</p><h1>Your product is safe.</h1><p>{error}</p><div><Link href={`/products/new?restore=${encodeURIComponent(productId)}`}>Back to your capture</Link><Link href="/">Back to dashboard</Link></div></section>;
+  return <section className="workflow-error-page"><span>!</span><p className="capture-kicker"><i /> WORKFLOW PAUSED</p><h1>Your product is safe.</h1><p>{error}</p><div><Link href={`/products/new?restore=${encodeURIComponent(productId)}`}>Back to your capture</Link><Link href="/dashboard">Back to dashboard</Link></div></section>;
 }

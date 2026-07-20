@@ -1,15 +1,17 @@
 import { NextResponse } from "next/server";
-import { AAVA_TABLES, asTextAssets, asTruthRecord, businessIdFromRequest, requireAavaAdmin } from "@/lib/supabase/aava";
+import { merchantProfileForUser, requireAuthenticatedUser } from "@/lib/auth";
+import { AAVA_TABLES, asTextAssets, asTruthRecord, isAuthenticationError, requireAavaAdmin } from "@/lib/supabase/aava";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const inProgressStatuses = new Set(["draft", "analyzing", "clarifying", "pricing", "generating", "pending_approval"]);
 
-export async function GET(request: Request) {
+export async function GET() {
   try {
     const supabase = requireAavaAdmin();
-    const businessId = businessIdFromRequest(request);
+    const user = await requireAuthenticatedUser();
+    const businessId = user.id;
     const { data: rows, error } = await supabase
       .from(AAVA_TABLES.products)
       .select("id, name, category, sku, selling_price, status, truth_record, text_assets, stock_quantity, created_at, updated_at")
@@ -55,6 +57,7 @@ export async function GET(request: Request) {
     });
 
     return NextResponse.json({
+      profile: await merchantProfileForUser(user),
       metrics: {
         published: products.filter((product) => product.status === "published").length,
         inProgress: products.filter((product) => inProgressStatuses.has(product.status)).length,
@@ -64,6 +67,7 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     console.error("Aava dashboard failed", error);
+    if (isAuthenticationError(error)) return NextResponse.json({ error: "Sign in to view your dashboard." }, { status: 401 });
     return NextResponse.json({ error: "Aava could not load your products right now." }, { status: 502 });
   }
 }

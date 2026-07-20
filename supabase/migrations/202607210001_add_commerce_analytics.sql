@@ -101,10 +101,17 @@ create policy "Allow all for demo" on orders
 do $$
 declare
   seed_product_id uuid;
+  seed_business_id text;
 begin
+  select id::text into seed_business_id
+  from auth.users
+  where lower(email) = 'demo@maanvi.in'
+  limit 1;
+  seed_business_id := coalesce(seed_business_id, 'demo');
+
   select id into seed_product_id
   from products
-  where business_id = 'demo' and status = 'published'
+  where business_id = seed_business_id and status = 'published'
   order by (sku = 'AAVA-2025-001') desc, created_at asc
   limit 1;
 
@@ -118,7 +125,7 @@ begin
   )
   select
     date_trunc('month', now()) + ((visit_no - 1) * ((now() - date_trunc('month', now())) / 300)),
-    'demo',
+    seed_business_id,
     seed_product_id,
     'maanvi-seed-visitor-' || lpad(visit_no::text, 3, '0'),
     case when visit_no % 5 = 0 then 'instagram' else 'storefront' end,
@@ -135,7 +142,7 @@ begin
   select
     date_trunc('month', now()) + ((enquiry_no - 1) * ((now() - date_trunc('month', now())) / 18)),
     date_trunc('month', now()) + ((enquiry_no - 1) * ((now() - date_trunc('month', now())) / 18)),
-    'demo',
+    seed_business_id,
     seed_product_id,
     'maanvi-seed-enquiry-' || lpad(enquiry_no::text, 2, '0'),
     case when enquiry_no <= 14 then 'whatsapp' else 'instagram' end,
@@ -153,7 +160,7 @@ begin
     date_trunc('month', now()) + ((sale_no - 1) * ((now() - date_trunc('month', now())) / 16)),
     date_trunc('month', now()) + ((sale_no - 1) * ((now() - date_trunc('month', now())) / 16)),
     date_trunc('month', now()) + ((sale_no - 1) * ((now() - date_trunc('month', now())) / 16)),
-    'demo',
+    seed_business_id,
     seed_product_id,
     'MAANVI-' || to_char(now(), 'YYYYMM') || '-' || lpad(sale_no::text, 3, '0'),
     1,

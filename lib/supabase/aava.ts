@@ -3,6 +3,7 @@ import type { ProductAnalysis } from "@/lib/ai/product";
 import type { MerchantLanguage } from "@/lib/language";
 import type { CompleteListingContent, PricingOptions } from "@/lib/openai/aava";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const AAVA_TABLES = {
   products: "products",
@@ -12,6 +13,7 @@ export const AAVA_TABLES = {
   visits: "product_visits",
   enquiries: "enquiries",
   orders: "orders",
+  profiles: "merchant_profiles",
 } as const;
 
 export const AAVA_BUCKETS = {
@@ -65,9 +67,20 @@ export function asTextAssets(value: unknown): Partial<AavaTextAssets> {
   return asRecord(value) as Partial<AavaTextAssets>;
 }
 
-export function businessIdFromRequest(request?: Request) {
-  const supplied = request?.headers.get("x-aava-business-id")?.trim();
-  return supplied && /^[a-zA-Z0-9_-]{1,80}$/.test(supplied) ? supplied : "demo";
+export class AavaAuthenticationError extends Error {
+  constructor() { super("AUTH_REQUIRED"); }
+}
+
+export function isAuthenticationError(error: unknown): error is AavaAuthenticationError {
+  return error instanceof AavaAuthenticationError || (error instanceof Error && error.message === "AUTH_REQUIRED");
+}
+
+export async function requireBusinessId(_request?: Request) {
+  void _request;
+  const supabase = await createServerSupabaseClient();
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (error || !user) throw new AavaAuthenticationError();
+  return user.id;
 }
 
 export function requireAavaAdmin() {

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { AAVA_TABLES, asTextAssets, asTruthRecord, businessIdFromRequest, requireAavaAdmin } from "@/lib/supabase/aava";
+import { AAVA_TABLES, asTextAssets, asTruthRecord, isAuthenticationError, requireBusinessId, requireAavaAdmin } from "@/lib/supabase/aava";
 
 export const runtime = "nodejs";
 const paramsSchema = z.object({ productId: z.string().uuid() });
@@ -15,7 +15,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
   const supabase = requireAavaAdmin();
   try {
     const [{ productId }, body] = await Promise.all([context.params.then((params) => paramsSchema.parse(params)), request.json().then((value) => requestSchema.parse(value))]);
-    const businessId = businessIdFromRequest(request);
+    const businessId = await requireBusinessId(request);
     const { data: product, error } = await supabase.from(AAVA_TABLES.products).select("id, business_id, sku, name, category, selling_price, status, truth_record, text_assets").eq("id", productId).eq("business_id", businessId).maybeSingle();
     if (error) throw error;
     if (!product) return apiError("Product not found.", 404);
@@ -58,6 +58,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
     return NextResponse.json({ productId, sku: updated.sku, status: updated.status, published: updated.status === "published", publishedAt: updated.status === "published" ? updated.updated_at : null, decisionsProcessed: body.decisions.length, publishedImageCount: updated.status === "published" ? images?.length ?? 0 : 0 });
   } catch (error) {
     console.error("Aava product review failed", error);
+    if (isAuthenticationError(error)) return apiError("Sign in to review this product.", 401);
     if (error instanceof z.ZodError) return apiError("Use valid asset decisions and include feedback for rejections.", 400);
     return apiError("Aava could not record the review or publish this product.", 502);
   }

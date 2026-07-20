@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { analyseProduct, type BinaryImage } from "@/lib/openai/aava";
-import { AAVA_BUCKETS, AAVA_TABLES, asTruthRecord, businessIdFromRequest, mimeTypeFromPath, requireAavaAdmin, safeTaskError, storagePathFromPublicUrl } from "@/lib/supabase/aava";
+import { AAVA_BUCKETS, AAVA_TABLES, asTruthRecord, isAuthenticationError, requireBusinessId, mimeTypeFromPath, requireAavaAdmin, safeTaskError, storagePathFromPublicUrl } from "@/lib/supabase/aava";
 
 export const runtime = "nodejs";
 const paramsSchema = z.object({ productId: z.string().uuid() });
@@ -13,7 +13,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
   let taskId: string | undefined;
   try {
     const { productId } = paramsSchema.parse(await context.params);
-    const businessId = businessIdFromRequest(request);
+    const businessId = await requireBusinessId(request);
     if (!process.env.OPENAI_API_KEY) return apiError("AI analysis is not configured.", 503);
     const [{ data: product, error: productError }, { data: images, error: imagesError }] = await Promise.all([
       supabase.from(AAVA_TABLES.products).select("id, business_id, merchant_note, truth_record").eq("id", productId).eq("business_id", businessId).maybeSingle(),
@@ -58,6 +58,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
     return NextResponse.json({ productId, analysisId: productId, version: 1, status: "completed", model, understanding: analysis });
   } catch (error) {
     console.error("Aava deep product analysis failed", error);
+    if (isAuthenticationError(error)) return apiError("Sign in to analyse this product.", 401);
     if (taskId) await supabase.from(AAVA_TABLES.tasks).update({ status: "failed", error: safeTaskError(error) }).eq("id", taskId);
     if (error instanceof z.ZodError) return apiError("Invalid product ID.", 400);
     return apiError("Aava could not analyse this product.", 502);

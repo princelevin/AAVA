@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { generatePricingOptions } from "@/lib/openai/aava";
-import { AAVA_TABLES, asTruthRecord, businessIdFromRequest, requireAavaAdmin, safeTaskError } from "@/lib/supabase/aava";
+import { AAVA_TABLES, asTruthRecord, isAuthenticationError, requireBusinessId, requireAavaAdmin, safeTaskError } from "@/lib/supabase/aava";
 
 export const runtime = "nodejs";
 const paramsSchema = z.object({ productId: z.string().uuid() });
@@ -13,7 +13,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
   let taskId: string | undefined;
   try {
     const [{ productId }, body] = await Promise.all([context.params.then((params) => paramsSchema.parse(params)), request.json().then((value) => requestSchema.parse(value))]);
-    const businessId = businessIdFromRequest(request);
+    const businessId = await requireBusinessId(request);
     if (!process.env.OPENAI_API_KEY) return apiError("AI pricing is not configured.", 503);
     const { data: product, error } = await supabase.from(AAVA_TABLES.products).select("id, business_id, name, cost_price, truth_record").eq("id", productId).eq("business_id", businessId).maybeSingle();
     if (error) throw error;
@@ -42,6 +42,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
     return NextResponse.json({ productId, analysisId: productId, analysisVersion: 1, pricingVersionId: productId, pricingVersion: 1, status: "pending", model, ...pricing }, { status: 201 });
   } catch (error) {
     console.error("Aava pricing options failed", error);
+    if (isAuthenticationError(error)) return apiError("Sign in to price this product.", 401);
     if (taskId) await supabase.from(AAVA_TABLES.tasks).update({ status: "failed", error: safeTaskError(error) }).eq("id", taskId);
     if (error instanceof z.ZodError) return apiError("Use a valid product ID and positioning: budget, mid or premium.", 400);
     return apiError("Aava could not generate pricing options.", 502);

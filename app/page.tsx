@@ -1,200 +1,32 @@
-"use client";
-
-/* eslint-disable @next/next/no-img-element */
-
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { merchantIdentity } from "@/lib/merchant";
 
-type DashboardProduct = {
-  id: string;
-  title: string;
-  category: string;
-  fabric?: string | null;
-  color?: string | null;
-  sku?: string | null;
-  price?: number | null;
-  status: string;
-  stockQuantity: number;
-  imageUrl?: string | null;
-  imageType?: string | null;
-  updatedAt: string;
-};
+export default function MarketingHomePage() {
+  return <main className="marketing-home">
+    <header className="marketing-nav">
+      <Link href="/" className="marketing-logo"><span>आ</span><strong>aava</strong></Link>
+      <nav aria-label="Marketing navigation"><a href="#how">How it works</a><a href="#features">What Aava does</a><a href="#story">For boutiques</a></nav>
+      <div><Link href="/auth/sign-in">Sign in</Link><Link href="/auth/sign-up">Get started</Link></div>
+    </header>
 
-type DashboardData = {
-  metrics: { published: number; inProgress: number; total: number };
-  products: DashboardProduct[];
-  error?: string;
-};
+    <section className="marketing-hero">
+      <div className="marketing-hero-copy"><p><span />THE AI COMMERCE SAATHI</p><h1>Your eye for fashion.<br /><em>Aava handles the rest.</em></h1><span>Turn everyday product photos and natural voice notes into polished listings, smart prices, campaign imagery, and a storefront made for your boutique.</span><div><Link href="/auth/sign-up">Start your boutique <b>→</b></Link><Link href="/auth/sign-in">Sign in to Aava</Link></div><small>Built for independent Indian fashion sellers · English + తెలుగు</small></div>
+      <div className="marketing-operator" aria-label="Aava product workflow preview">
+        <div className="operator-orbit"><i /><i /><i /><span>आ</span></div>
+        <div className="operator-card operator-input"><small>01 · YOU SHARE</small><strong>Photos + your voice</strong><p>“ఇది కాంచీపురం పట్టు చీర…”</p></div>
+        <div className="operator-card operator-output"><small>02 · AAVA BUILDS</small><strong>Ready to sell</strong><div><span>Product profile</span><span>Smart price</span><span>Studio imagery</span><span>Listing copy</span></div></div>
+        <p>From camera roll to catalog</p>
+      </div>
+    </section>
 
-type ProductFilter = "all" | "published" | "in-progress";
+    <section className="marketing-proof"><span>FOR SAREES</span><i /><span>KURTIS</span><i /><span>LEHENGAS</span><i /><span>HANDLOOM</span><i /><span>EVERYDAY WEAR</span></section>
 
-const inProgressStatuses = new Set(["draft", "analyzing", "clarifying", "pricing", "generating", "pending_approval"]);
+    <section className="marketing-how" id="how"><div className="marketing-section-title"><p>ONE SIMPLE FLOW</p><h2>Show it. Say it.<br /><em>Sell it beautifully.</em></h2><span>No catalog team, copywriter, or studio required. Aava works beside you from first photo to published product.</span></div><div className="marketing-steps"><article><b>01</b><span>⌾</span><h3>Capture the piece</h3><p>Use your phone camera. Portrait, square, bright, blurry—Aava starts with what you have.</p></article><article><b>02</b><span>●</span><h3>Tell its story</h3><p>Speak naturally in English or Telugu. Mention fabric, cost, occasion, or whatever you know.</p></article><article><b>03</b><span>✦</span><h3>Review Aava&apos;s work</h3><p>Approve the product profile, pricing, professional images, copy, and ready-to-share content.</p></article></div></section>
 
-function money(value?: number | null) {
-  if (value === null || value === undefined) return "Price pending";
-  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(value);
-}
+    <section className="marketing-features" id="features"><header><p>AN AUTONOMOUS COMMERCE OPERATOR</p><h2>One assistant. An entire<br />catalog operation.</h2></header><div><article className="feature-wide"><span>VISION + VOICE</span><h3>Aava understands the garment—not just the photograph.</h3><p>Fabric, colours, weave, work, occasion, style, and customer fit become a structured product truth record.</p><div className="truth-tags"><b>Silk</b><b>Kanjeevaram</b><b>Wedding</b><b>Gold zari</b><b>Premium</b></div></article><article><span>PRICING</span><h3>Price with context.</h3><p>Budget, balanced, and premium options with margins and transparent reasoning.</p><strong>₹2,490 <small>recommended</small></strong></article><article><span>CREATIVE STUDIO</span><h3>Professional presentation.</h3><p>Catalog, lifestyle, campaign, and Reel assets—checked against the original product.</p><div className="creative-frames"><i /><i /><i /></div></article><article><span>YOUR STOREFRONT</span><h3>A boutique customers can discover.</h3><p>Published products, natural-language search, and real visits and enquiries for every store.</p><Link href="/auth/sign-up">Create yours →</Link></article></div></section>
 
-function titleCase(value: string) {
-  return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
+    <section className="marketing-story" id="story"><p>MADE FOR THE WAY YOU ALREADY SELL</p><blockquote>“Aava does not ask a boutique owner to become a marketer, photographer, or software expert. It turns the knowledge she already has into commerce.”</blockquote><div><span>Private merchant workspace</span><span>Every boutique separated</span><span>You approve before publishing</span></div></section>
 
-export default function DashboardPage() {
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [filter, setFilter] = useState<ProductFilter>("all");
-  const [search, setSearch] = useState("");
-  const [reloadKey, setReloadKey] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    const controller = new AbortController();
-    async function loadDashboard() {
-      setLoading(true);
-      setError("");
-      try {
-        const response = await fetch("/api/dashboard", { cache: "no-store", signal: controller.signal });
-        const result = await response.json() as DashboardData;
-        if (!response.ok) throw new Error(result.error ?? "Your catalog could not be loaded.");
-        if (active) setData(result);
-      } catch (caught) {
-        if (active && !(caught instanceof DOMException && caught.name === "AbortError")) {
-          setError(caught instanceof Error ? caught.message : "Your catalog could not be loaded.");
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-    void loadDashboard();
-    return () => { active = false; controller.abort(); };
-  }, [reloadKey]);
-
-  const products = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return (data?.products ?? []).filter((product) => {
-      if (filter === "published" && product.status !== "published") return false;
-      if (filter === "in-progress" && !inProgressStatuses.has(product.status)) return false;
-      if (!query) return true;
-      return [product.title, product.category, product.fabric, product.color, product.sku]
-        .filter(Boolean)
-        .some((value) => String(value).toLowerCase().includes(query));
-    });
-  }, [data?.products, filter, search]);
-
-  const nextProduct = data?.products.find((product) => inProgressStatuses.has(product.status));
-  const firstPublished = data?.products.find((product) => product.status === "published");
-  const showFullCatalog = filter !== "all" || Boolean(search.trim());
-  const visibleProducts = showFullCatalog ? products : products.slice(0, 6);
-
-  return (
-    <div className="dashboard-shell">
-      <aside className="dashboard-sidebar">
-        <Link className="dashboard-brand" href="/"><span>आ</span><strong>aava</strong></Link>
-        <small>Your commerce saathi</small>
-        <nav aria-label="Merchant navigation">
-          <Link href="/" className="active"><span>⌂</span>Home</Link>
-          <a href="#catalog"><span>▦</span>Products{data && <b>{data.metrics.total}</b>}</a>
-          <Link href="/products/new"><span>✦</span>AI Studio</Link>
-          <Link href="/shop"><span>◫</span>Storefront</Link>
-          <Link href="/growth"><span>↗</span>Growth</Link>
-        </nav>
-        <div className="dashboard-sidebar-spacer" />
-        <div className="dashboard-profile" aria-label={`${merchantIdentity.name}, ${merchantIdentity.boutiqueName}`}>
-          <span>M</span><div><strong>{merchantIdentity.name}</strong><small>{merchantIdentity.boutiqueName}</small></div>
-        </div>
-      </aside>
-
-      <main className="dashboard-main">
-        <header className="dashboard-topbar">
-          <span>MAANVI MERCHANT WORKSPACE</span>
-          <Link href="/products/new">＋ Add product</Link>
-        </header>
-
-        <div className="dashboard-content">
-          <section className="dashboard-welcome">
-            <div><p>{`NAMASTE, ${merchantIdentity.name.toUpperCase()}`}</p><h1>Your real catalog,<br /><em>all in one place.</em></h1><span>Every count and product below comes directly from {merchantIdentity.boutiqueName}&apos;s database.</span></div>
-            <Link href="/shop">View storefront <span>→</span></Link>
-          </section>
-
-          <section className="dashboard-metrics" aria-label="Catalog status">
-            <Metric icon="✓" label="Published products" value={data?.metrics.published ?? 0} detail="Visible in the storefront" tone="green" loading={loading} />
-            <Metric icon="✦" label="Products in progress" value={data?.metrics.inProgress ?? 0} detail="Draft, AI processing, or review" tone="violet" loading={loading} />
-            <Metric icon="▦" label="Total products" value={data?.metrics.total ?? 0} detail="All database product records" tone="gold" loading={loading} />
-          </section>
-
-          <section className="dashboard-action-grid">
-            <article className="dashboard-create-card">
-              <div><p>AAVA AI STUDIO</p><h2>Turn one phone photo into a polished listing.</h2><span>Capture the garment, speak in English or Telugu, and let Aava prepare the product profile.</span></div>
-              <div><Link href="/products/new"><span>⌾</span><strong>Add product photos</strong><small>Use your camera or photo library</small></Link><Link href="/products/new"><span>●</span><strong>Start with a voice note</strong><small>English and Telugu supported</small></Link></div>
-            </article>
-
-            <aside className="dashboard-next-card">
-              <p>NEXT USEFUL STEP</p>
-              {nextProduct ? <>
-                <h3>Continue {nextProduct.title}</h3>
-                <ProductMiniature product={nextProduct} />
-                <span>This product is currently {titleCase(nextProduct.status)}. Continue the workflow to move it closer to publishing.</span>
-                <Link href={`/products/${nextProduct.id}`}>Continue workflow →</Link>
-              </> : firstPublished ? <>
-                <h3>Your storefront has live products</h3>
-                <ProductMiniature product={firstPublished} />
-                <span>Share the storefront or open Growth to see visits, enquiries, and completed sales.</span>
-                <Link href="/shop">Open storefront →</Link>
-              </> : <>
-                <h3>Start your first product</h3>
-                <div className="dashboard-empty-mark">आ</div>
-                <span>Add photos and a short voice note. Your first real catalog record will appear here automatically.</span>
-                <Link href="/products/new">Create a product →</Link>
-              </>}
-            </aside>
-          </section>
-
-          <section className="dashboard-catalog" id="catalog">
-            <header><div><p>YOUR COLLECTION</p><h2>Products</h2></div>{data && data.metrics.total > 0 && <span>{data.metrics.total} total</span>}</header>
-            <div className="dashboard-toolbar">
-              <label><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search products" aria-label="Search products" /></label>
-              <div role="group" aria-label="Filter products">
-                <button className={filter === "all" ? "selected" : ""} onClick={() => setFilter("all")}>All {data?.metrics.total ?? 0}</button>
-                <button className={filter === "published" ? "selected" : ""} onClick={() => setFilter("published")}>Published {data?.metrics.published ?? 0}</button>
-                <button className={filter === "in-progress" ? "selected" : ""} onClick={() => setFilter("in-progress")}>In progress {data?.metrics.inProgress ?? 0}</button>
-              </div>
-            </div>
-
-            {error && <div className="dashboard-error" role="alert"><div><strong>Catalog unavailable</strong><p>{error}</p></div><button onClick={() => setReloadKey((value) => value + 1)}>Try again</button></div>}
-            {loading && <div className="dashboard-product-grid" aria-label="Loading products">{Array.from({ length: 3 }).map((_, index) => <div className="dashboard-product-skeleton" key={index}><span /><i /><i /></div>)}</div>}
-            {!loading && !error && data?.metrics.total === 0 && <EmptyCatalog />}
-            {!loading && !error && data && data.metrics.total > 0 && visibleProducts.length === 0 && <div className="dashboard-empty-state"><span>◇</span><h3>No products match this view.</h3><p>Try another search or change the status filter.</p><button onClick={() => { setSearch(""); setFilter("all"); }}>Clear filters</button></div>}
-            {!loading && !error && visibleProducts.length > 0 && <ProductGrid products={visibleProducts} />}
-          </section>
-        </div>
-      </main>
-    </div>
-  );
-}
-
-function Metric({ icon, label, value, detail, tone, loading }: { icon: string; label: string; value: number; detail: string; tone: string; loading: boolean }) {
-  return <article><span className={tone}>{icon}</span><div><small>{label}</small><strong>{loading ? "—" : value}</strong><p>{detail}</p></div></article>;
-}
-
-function ProductMiniature({ product }: { product: DashboardProduct }) {
-  return <div className="dashboard-mini-product">{product.imageUrl ? <img src={product.imageUrl} alt={product.title} /> : <span>आ</span>}<div><strong>{product.title}</strong><small>{titleCase(product.category)} · {money(product.price)}</small></div></div>;
-}
-
-function ProductGrid({ products }: { products: DashboardProduct[] }) {
-  return <div className="dashboard-product-grid">{products.map((product) => (
-    <article className="dashboard-product-card" key={product.id}>
-      <Link className="dashboard-product-media" href={`/products/${product.id}`} aria-label={`Open ${product.title}`}>
-        {product.imageUrl ? <img src={product.imageUrl} alt={product.title} /> : <div><span>आ</span><small>Image not added yet</small></div>}
-        <b className={product.status === "published" ? "published" : "progress"}>{titleCase(product.status)}</b>
-      </Link>
-      <div className="dashboard-product-copy"><div><h3>{product.title}</h3><p>{[product.fabric, product.color, titleCase(product.category)].filter(Boolean).join(" · ")}</p></div><strong>{money(product.price)}</strong></div>
-      <footer><span>{product.stockQuantity} {product.stockQuantity === 1 ? "piece" : "pieces"}</span><Link href={`/products/${product.id}`}>{product.status === "published" ? "View" : "Continue"} →</Link></footer>
-    </article>
-  ))}</div>;
-}
-
-function EmptyCatalog() {
-  return <div className="dashboard-empty-state"><span>आ</span><h3>No products yet.</h3><p>Your database is empty. Add the first Maanvi product and it will appear here—no demo items will be substituted.</p><Link href="/products/new">＋ Add your first product</Link></div>;
+    <section className="marketing-cta"><div className="cta-mark">आ</div><p>YOUR NEXT COLLECTION STARTS HERE</p><h2>Let your products look as<br /><em>special as they are.</em></h2><span>Create your boutique workspace in a few minutes.</span><div><Link href="/auth/sign-up">Get started with Aava →</Link><Link href="/auth/sign-in">I already have an account</Link></div></section>
+    <footer className="marketing-footer"><Link href="/" className="marketing-logo"><span>आ</span><strong>aava</strong></Link><p>Autonomous commerce for independent Indian fashion.</p><div><Link href="/auth/sign-in">Sign in</Link><Link href="/auth/sign-up">Get started</Link></div></footer>
+  </main>;
 }

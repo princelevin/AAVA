@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { merchantIdentity } from "@/lib/merchant";
+import { SignOutButton } from "@/components/sign-out-button";
 
 type Lever = { title: string; action: string; why: string; expected_impact: string; priority: "high" | "medium" | "test"; metric_to_watch: string; evidence: "merchant_data" | "catalog_signal" | "hypothesis" };
 type GrowthPlan = { headline: string; summary: string; gap_amount: number; gap_percent: number; levers: Lever[]; weekly_focus: string[] };
 type GrowthData = {
+  profile: { id: string; email: string; ownerName: string; boutiqueName: string; storefrontSlug: string };
   metrics: { productsListed: number; drafts: number; revenue: number; orders: number; averageOrderValue: number; storefrontViews: number; enquiries: number; enquiryRate: number; analyticsAvailable: boolean };
   target: number;
   gap: number;
@@ -83,14 +84,15 @@ export default function GrowthDashboardPage() {
   const totalBucketProducts = Math.max(Object.values(data.signals.priceBuckets).reduce((sum, value) => sum + value, 0), 1);
   const lifestyleLift = data.signals.engagement && data.signals.engagement.catalog > 0 ? Math.round(((data.signals.engagement.lifestyle / data.signals.engagement.catalog) - 1) * 100) : null;
   const monthShort = new Intl.DateTimeFormat("en-IN", { month: "short" }).format(new Date()).toUpperCase();
+  const storefrontHref = `/shop?storefront=${encodeURIComponent(data.profile.storefrontSlug)}`;
 
   return (
     <div className="growth-app">
       <aside className="growth-sidebar">
-        <Link href="/" className="growth-brand"><span>आ</span><strong>aava</strong></Link><small>Your commerce saathi</small>
-        <nav><Link href="/"><span>⌂</span>Home</Link><Link href="/"><span>▦</span>Products</Link><Link href="/products/new"><span>✦</span>AI Studio</Link><Link href="/shop"><span>◫</span>Storefront</Link><Link href="/growth" className="active"><span>↗</span>Growth</Link></nav>
+        <Link href="/dashboard" className="growth-brand"><span>आ</span><strong>aava</strong></Link><small>Your commerce saathi</small>
+        <nav><Link href="/dashboard"><span>⌂</span>Home</Link><Link href="/dashboard#catalog"><span>▦</span>Products</Link><Link href="/products/new"><span>✦</span>AI Studio</Link><Link href={storefrontHref}><span>◫</span>Storefront</Link><Link href="/growth" className="active"><span>↗</span>Growth</Link></nav>
         <div className="growth-side-note"><span>✦</span><strong>Aava is watching</strong><p>Catalog signals and sales patterns refresh as new data arrives.</p></div>
-        <div className="growth-profile"><span>M</span><div><strong>{merchantIdentity.name}</strong><small>{merchantIdentity.boutiqueName}</small></div></div>
+        <div className="growth-profile"><span>{data.profile.ownerName.slice(0,1).toUpperCase()}</span><div><strong>{data.profile.ownerName}</strong><small>{data.profile.boutiqueName}</small></div><SignOutButton compact /></div>
       </aside>
 
       <main className="growth-main">
@@ -149,5 +151,5 @@ function GrowthLoading() {
 }
 
 function GrowthError({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return <div className="workflow-error-page"><span>!</span><p className="capture-kicker"><i />GROWTH DATA</p><h1>The dashboard could not load.</h1><p>{message}</p><div><Link href="/">← Back home</Link><button className="primary" onClick={onRetry}>Try again</button></div></div>;
+  return <div className="workflow-error-page"><span>!</span><p className="capture-kicker"><i />GROWTH DATA</p><h1>The dashboard could not load.</h1><p>{message}</p><div><Link href="/dashboard">← Back to dashboard</Link><button className="primary" onClick={onRetry}>Try again</button></div></div>;
 }

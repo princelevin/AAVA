@@ -411,9 +411,9 @@ export default function CaptureProductPage() {
   return (
     <main className="capture-shell">
       <header className="capture-header">
-        <Link href="/" className="capture-brand" aria-label="Back to Aava home"><span>आ</span><strong>aava</strong></Link>
+        <Link href="/dashboard" className="capture-brand" aria-label="Back to Aava dashboard"><span>आ</span><strong>aava</strong></Link>
         <div className="capture-progress" aria-label="Product creation progress"><i className="active" /><i /><i /><small>Capture</small></div>
-        <Link href="/" className="capture-close" aria-label="Close capture studio">×</Link>
+        <Link href="/dashboard" className="capture-close" aria-label="Close capture studio">×</Link>
       </header>
 
       <section className="capture-intro">

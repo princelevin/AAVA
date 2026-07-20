@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { analyseMerchantGrowth } from "@/lib/openai/aava";
-import { AAVA_TABLES, asRecord, businessIdFromRequest, requireAavaAdmin, safeTaskError } from "@/lib/supabase/aava";
+import { merchantProfileForUser, requireAuthenticatedUser } from "@/lib/auth";
+import { AAVA_TABLES, asRecord, isAuthenticationError, requireAavaAdmin, safeTaskError } from "@/lib/supabase/aava";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -115,9 +116,12 @@ async function loadGrowthData(businessId: string) {
   };
 }
 
-export async function GET(request: Request) {
-  try { return NextResponse.json(await loadGrowthData(businessIdFromRequest(request))); }
-  catch (error) { console.error("Aava growth dashboard failed", error); return apiError("Aava could not load your growth metrics.", 500); }
+export async function GET() {
+  try {
+    const user = await requireAuthenticatedUser();
+    return NextResponse.json({ ...(await loadGrowthData(user.id)), profile: await merchantProfileForUser(user) });
+  }
+  catch (error) { console.error("Aava growth dashboard failed", error); return apiError(isAuthenticationError(error) ? "Sign in to view your growth dashboard." : "Aava could not load your growth metrics.", isAuthenticationError(error) ? 401 : 500); }
 }
 
 export async function POST(request: Request) {
@@ -125,7 +129,8 @@ export async function POST(request: Request) {
   let taskId: string | undefined;
   try {
     if (!process.env.OPENAI_API_KEY) return apiError("AI growth analysis is not configured.", 503);
-    const businessId = businessIdFromRequest(request);
+    const user = await requireAuthenticatedUser();
+    const businessId = user.id;
     const body = targetSchema.parse(await request.json());
     const data = await loadGrowthData(businessId);
     const { data: task, error } = await supabase.from(AAVA_TABLES.tasks).insert({ task_type: "growth_plan", status: "running", result: { business_id: businessId, revenue_target: body.revenueTarget } }).select("id").single();
@@ -136,9 +141,10 @@ export async function POST(request: Request) {
     const analysedAt = new Date().toISOString();
     const result = { business_id: businessId, revenue_target: body.revenueTarget, plan, model, analysed_at: analysedAt };
     await supabase.from(AAVA_TABLES.tasks).update({ status: "done", result, duration_ms: Date.now() - startedAt }).eq("id", task.id);
-    return NextResponse.json({ ...data, target: body.revenueTarget, gap: Math.max(0, body.revenueTarget - data.metrics.revenue), plan, model, analysedAt, targetPersisted: true });
+    return NextResponse.json({ ...data, profile: await merchantProfileForUser(user), target: body.revenueTarget, gap: Math.max(0, body.revenueTarget - data.metrics.revenue), plan, model, analysedAt, targetPersisted: true });
   } catch (error) {
     console.error("Aava growth analysis failed", error);
+    if (isAuthenticationError(error)) return apiError("Sign in to analyse your growth.", 401);
     if (taskId) await supabase.from(AAVA_TABLES.tasks).update({ status: "failed", error: safeTaskError(error) }).eq("id", taskId);
     if (error instanceof z.ZodError) return apiError("Set a revenue target of at least ₹1,000.", 400);
     return apiError("Aava could not prepare your growth plan.", 502);

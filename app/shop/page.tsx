@@ -5,7 +5,6 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { merchantIdentity } from "@/lib/merchant";
 
 type Storefront = {
   businessName: string;
@@ -64,7 +63,7 @@ function Brand({ storefront }: { storefront: Storefront | null }) {
   if (storefront) {
     return <Link className="shop-logo merchant" href="/shop"><span>{storefront.businessName.slice(0, 1)}</span><div><strong>{storefront.businessName}</strong><small>{storefront.displayName ? `by ${storefront.displayName}` : storefront.city ? `Made in ${storefront.city}` : "Independent Indian fashion"}</small></div></Link>;
   }
-  return <Link className="shop-logo merchant" href="/shop"><span>M</span><div><strong>{merchantIdentity.boutiqueName}</strong><small>by {merchantIdentity.name}</small></div></Link>;
+  return <Link className="shop-logo merchant" href="/shop"><span>आ</span><div><strong>Aava Boutique</strong><small>Independent Indian fashion</small></div></Link>;
 }
 
 export default function ShopPage() {
@@ -160,7 +159,7 @@ export default function ShopPage() {
   }
 
   function enquire(product: Product) {
-    const message = `Hello ${product.seller?.businessName ?? merchantIdentity.boutiqueName}, I am interested in ${product.title} (${money(Number(product.price), product.currency)}). Is it available?`;
+    const message = `Hello ${product.seller?.businessName ?? "the boutique"}, I am interested in ${product.title} (${money(Number(product.price), product.currency)}). Is it available?`;
     void fetch(`/api/storefront/products/${product.id}/enquiry`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -247,7 +246,7 @@ function ProductDialog({ product, onClose, onEnquire }: { product: Product; onCl
     <section>
       <button className="storefront-product-close" onClick={onClose} aria-label="Close product details">×</button>
       <div className="storefront-product-detail-image">{image ? <img src={image.url} alt={image.altText ?? product.title} /> : <div className="no-product-image"><span>आ</span><small>Image being prepared</small></div>}</div>
-      <div className="storefront-product-detail-copy"><p>{product.seller?.businessName ?? merchantIdentity.boutiqueName}</p><h2 id="storefront-product-title">{product.title}</h2><strong>{money(Number(product.price), product.currency)}</strong><span>{[product.fabric, product.color, titleCase(product.category)].filter(Boolean).join(" · ")}</span><p>{product.description || product.shortDescription || "Ask Maanvi for fabric, sizing, and delivery details."}</p><button onClick={onEnquire}>◉ Enquire on WhatsApp</button><small>This enquiry helps Maanvi understand which products customers want.</small></div>
+      <div className="storefront-product-detail-copy"><p>{product.seller?.businessName ?? "Independent boutique"}</p><h2 id="storefront-product-title">{product.title}</h2><strong>{money(Number(product.price), product.currency)}</strong><span>{[product.fabric, product.color, titleCase(product.category)].filter(Boolean).join(" · ")}</span><p>{product.description || product.shortDescription || "Ask the boutique owner for fabric, sizing, and delivery details."}</p><button onClick={onEnquire}>◉ Enquire on WhatsApp</button><small>This enquiry helps the boutique understand which products customers want.</small></div>
     </section>
   </div>;
 }

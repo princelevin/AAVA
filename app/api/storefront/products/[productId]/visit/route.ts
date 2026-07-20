@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { AAVA_TABLES, businessIdFromRequest, requireAavaAdmin } from "@/lib/supabase/aava";
+import { AAVA_TABLES, requireAavaAdmin } from "@/lib/supabase/aava";
 
 export const runtime = "nodejs";
 
@@ -15,13 +15,12 @@ export async function POST(request: Request, context: { params: Promise<{ produc
   try {
     const [{ productId }, body] = await Promise.all([context.params.then((params) => paramsSchema.parse(params)), request.json().then((value) => bodySchema.parse(value))]);
     const supabase = requireAavaAdmin();
-    const businessId = businessIdFromRequest(request);
-    const { data: product, error: productError } = await supabase.from(AAVA_TABLES.products).select("id").eq("id", productId).eq("business_id", businessId).eq("status", "published").maybeSingle();
+    const { data: product, error: productError } = await supabase.from(AAVA_TABLES.products).select("id, business_id").eq("id", productId).eq("status", "published").maybeSingle();
     if (productError) throw productError;
     if (!product) return NextResponse.json({ error: "Published product not found." }, { status: 404 });
 
     const { error } = await supabase.from(AAVA_TABLES.visits).insert({
-      business_id: businessId,
+      business_id: product.business_id,
       product_id: productId,
       session_id: body.sessionId ?? null,
       source: body.source,

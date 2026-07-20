@@ -13,15 +13,15 @@ async function render(pathname = "/") {
   );
 }
 
-test("server-renders the Aava merchant application", async () => {
+test("server-renders the public Aava marketing homepage", async () => {
   const response = await render();
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
   const html = await response.text();
   assert.match(html, /<title>Aava — Your autonomous commerce saathi<\/title>/i);
-  assert.match(html, /Namaste, Manvitha/i);
-  assert.match(html, /Your real catalog/i);
-  assert.match(html, /class="dashboard-shell"/i);
+  assert.match(html, /Your eye for fashion/i);
+  assert.match(html, /Get started/i);
+  assert.match(html, /class="marketing-home"/i);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape/i);
 });
 
@@ -46,6 +46,7 @@ test("uses real Supabase catalog and commerce analytics records", async () => {
 test("keeps Supabase operations scoped to the supplied schema", async () => {
   const files = [
     "../lib/supabase/aava.ts",
+    "../proxy.ts",
     "../lib/products/analyse-product-job.ts",
     "../app/api/products/intake/route.ts",
     "../app/api/products/[productId]/workflow/route.ts",
@@ -64,7 +65,7 @@ test("keeps Supabase operations scoped to the supplied schema", async () => {
 });
 
 test("handles empty API responses without exposing a JSON parser error", async () => {
-  const source = await readFile(new URL("../app/products/new/page.tsx", import.meta.url), "utf8");
+  const source = await readFile(new URL("../app/(merchant)/products/new/page.tsx", import.meta.url), "utf8");
   assert.match(source, /readApiResponse/);
   assert.match(source, /empty server response/);
   assert.doesNotMatch(source, /response\.json\(\)/);
@@ -76,7 +77,7 @@ test("keeps Telugu voice notes in the transcription pipeline", async () => {
     "../lib/openai/aava.ts",
     "../app/api/ai/transcribe/route.ts",
     "../app/api/products/intake/route.ts",
-    "../app/products/new/page.tsx",
+    "../app/(merchant)/products/new/page.tsx",
   ];
   const source = (await Promise.all(files.map((file) => readFile(new URL(file, import.meta.url), "utf8")))).join("\n");
   assert.match(source, /speechRecognitionCode: "te-IN"/);
@@ -92,7 +93,7 @@ test("accepts browser recorder MIME types that include codec parameters", async 
     "../lib/audio.ts",
     "../app/api/ai/transcribe/route.ts",
     "../app/api/products/intake/route.ts",
-    "../app/products/new/page.tsx",
+    "../app/(merchant)/products/new/page.tsx",
   ];
   const source = (await Promise.all(files.map((file) => readFile(new URL(file, import.meta.url), "utf8")))).join("\n");
   assert.match(source, /split\(";", 1\)/);
@@ -103,7 +104,7 @@ test("accepts browser recorder MIME types that include codec parameters", async 
 
 test("keeps product imagery proportional and removes placeholder dashboard controls", async () => {
   const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
-  const dashboard = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const dashboard = await readFile(new URL("../components/merchant-dashboard.tsx", import.meta.url), "utf8");
   assert.match(css, /Product media keeps its source ratio/);
   assert.match(css, /\.customer-product-image img \{\s*width: 100%;\s*height: auto;\s*object-fit: contain;/);
   assert.match(css, /\.customer-product-card:hover \.customer-product-image img \{ transform: none; \}/);
@@ -125,7 +126,7 @@ test("creates professional listing images from the merchant's real product photo
     "../lib/openai.ts",
     "../lib/openai/aava.ts",
     "../app/api/products/[productId]/generate-assets/route.ts",
-    "../app/products/[productId]/page.tsx",
+    "../app/(merchant)/products/[productId]/page.tsx",
   ];
   const source = (await Promise.all(files.map((file) => readFile(new URL(file, import.meta.url), "utf8")))).join("\n");
   assert.match(source, /gpt-image-2/);
@@ -145,7 +146,7 @@ test("prepares an approval-gated vertical product Reel for merchant-controlled s
     "../lib/openai/aava.ts",
     "../app/api/products/[productId]/video/route.ts",
     "../app/api/products/[productId]/workflow/route.ts",
-    "../app/products/[productId]/page.tsx",
+    "../app/(merchant)/products/[productId]/page.tsx",
   ];
   const source = (await Promise.all(files.map((file) => readFile(new URL(file, import.meta.url), "utf8")))).join("\n");
   assert.match(source, /OPENAI_VIDEO_MODEL/);
@@ -160,4 +161,22 @@ test("prepares an approval-gated vertical product Reel for merchant-controlled s
   assert.match(source, /SHARE TO WHATSAPP/);
   assert.match(source, /SHARE TO INSTAGRAM/);
   assert.match(source, /Aava never posts automatically/);
+});
+
+test("uses Supabase Auth sessions as the tenant boundary", async () => {
+  const files = [
+    "../components/auth-form.tsx",
+    "../lib/auth.ts",
+    "../lib/supabase/aava.ts",
+    "../app/(merchant)/layout.tsx",
+    "../supabase/migrations/202607210002_add_auth_and_tenancy.sql",
+  ];
+  const source = (await Promise.all(files.map((file) => readFile(new URL(file, import.meta.url), "utf8")))).join("\n");
+  assert.match(source, /signInWithPassword/);
+  assert.match(source, /signUp/);
+  assert.match(source, /provider: "google"/);
+  assert.match(source, /business_id = auth\.uid\(\)::text/);
+  assert.match(source, /requireAuthenticatedUser/);
+  assert.match(source, /supabase\.auth\.getUser/);
+  assert.doesNotMatch(source, /x-aava-business-id/);
 });

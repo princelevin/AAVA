@@ -1,6 +1,6 @@
 # Aava
 
-Aava is an autonomous commerce operator for small Indian fashion sellers. Merchants upload product photos and a voice note; Aava analyses the garment, suggests pricing, generates listing imagery and copy, supports merchant approval, and publishes approved products to a searchable storefront.
+Aava is an autonomous commerce operator for independent Indian fashion boutiques. The public homepage introduces the product; authenticated merchants get a private, tenant-scoped catalog, AI workflow, growth dashboard, and public storefront.
 
 ## Stack
 
@@ -8,6 +8,7 @@ Aava is an autonomous commerce operator for small Indian fashion sellers. Mercha
 - OpenAI for product vision, copy, pricing, image generation, fidelity checks, transcription, and natural-language search
 - English and Telugu voice capture, with Telugu transcripts preserved in Telugu script
 - Supabase Postgres and Storage
+- Supabase Auth for email/password and Google sign-in
 - Vinext and Cloudflare Workers for Sites hosting
 
 ## Local setup
@@ -22,6 +23,7 @@ The app runs at `http://localhost:3000`. Add local credentials to `.env.local`:
 ```env
 OPENAI_API_KEY=
 NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
 SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
 NEXT_PUBLIC_APP_URL=http://localhost:3000
@@ -44,7 +46,14 @@ Commerce analytics adds:
 - `enquiries` for WhatsApp and other customer contact intent
 - `orders` for paid/completed sales and revenue
 
-Apply `supabase/migrations/202607210001_add_commerce_analytics.sql` once in the Supabase SQL editor. The migration is idempotent and adds Maanvi demo activity for the current month—300 product visits, 18 enquiries, and ₹42,000 in completed revenue—only when an existing published `demo` product is available. It never creates placeholder products.
+Apply these migrations in order in the Supabase SQL editor:
+
+1. `supabase/migrations/202607210001_add_commerce_analytics.sql` adds visits, enquiries, orders, and Maanvi demo activity for the current month.
+2. `supabase/migrations/202607210002_add_auth_and_tenancy.sql` adds merchant profiles, maps `business_id` to `auth.users.id`, migrates Maanvi's existing records, and replaces demo RLS with tenant-aware policies.
+
+For Google login, enable the Google provider in Supabase Auth and allow both `http://localhost:3000/auth/callback` and the deployed `/auth/callback` URL. Email/password authentication uses Supabase Auth directly.
+
+The seeded demo login is `demo@maanvi.in` with password `demo123`. It represents Manvitha's boutique, Maanvi. Change the password before using the project beyond demos.
 
 Storage uses `product-images`, `generated-assets`, and `audio`.
 
@@ -58,4 +67,4 @@ pnpm lint      # ESLint
 pnpm test      # production build and smoke tests
 ```
 
-The primary workflow is `/products/new` → `/products/:productId` → `/shop`. The growth dashboard is available at `/growth`.
+The public landing page is `/`. After authentication, merchants are sent to `/dashboard`; the primary workflow is `/products/new` → `/products/:productId` → `/shop?storefront=:storefrontSlug`. The growth dashboard is `/growth`.

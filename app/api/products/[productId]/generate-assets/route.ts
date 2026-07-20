@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { checkGeneratedImageFidelity, generateProductImageVariant, resolveProductVisualDirection, visualStyles, writeCompleteListingContent, type BinaryImage, type ProductImageVariant } from "@/lib/openai/aava";
-import { AAVA_BUCKETS, AAVA_TABLES, asTruthRecord, businessIdFromRequest, mimeTypeFromPath, publicObjectUrl, requireAavaAdmin, safeTaskError, storagePathFromPublicUrl } from "@/lib/supabase/aava";
+import { AAVA_BUCKETS, AAVA_TABLES, asTruthRecord, isAuthenticationError, requireBusinessId, mimeTypeFromPath, publicObjectUrl, requireAavaAdmin, safeTaskError, storagePathFromPublicUrl } from "@/lib/supabase/aava";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -24,7 +24,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
   let taskId: string | undefined;
   try {
     const [{ productId }, body] = await Promise.all([context.params.then((params) => paramsSchema.parse(params)), request.json().catch(() => ({})).then((value) => requestSchema.parse(value))]);
-    const businessId = businessIdFromRequest(request);
+    const businessId = await requireBusinessId(request);
     if (!process.env.OPENAI_API_KEY) return apiError("AI asset generation is not configured.", 503);
     const [{ data: product, error: productError }, { data: originalRows, error: imageError }] = await Promise.all([
       supabase.from(AAVA_TABLES.products).select("id, business_id, name, selling_price, truth_record").eq("id", productId).eq("business_id", businessId).maybeSingle(),
@@ -174,6 +174,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
     }, { status: 201 });
   } catch (error) {
     console.error("Aava product asset generation failed", error);
+    if (isAuthenticationError(error)) return apiError("Sign in to generate product assets.", 401);
     if (uploadedPaths.length) await supabase.storage.from(AAVA_BUCKETS.generated).remove(uploadedPaths);
     if (insertedImageIds.length) await supabase.from(AAVA_TABLES.images).delete().in("id", insertedImageIds);
     if (taskId) await supabase.from(AAVA_TABLES.tasks).update({ status: "failed", error: safeTaskError(error) }).eq("id", taskId);

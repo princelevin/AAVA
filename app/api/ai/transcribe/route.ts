@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { AAVA_AUDIO_MIME_TYPES, normalizeAudioMimeType } from "@/lib/audio";
 import { isMerchantLanguage } from "@/lib/language";
 import { transcribeMerchantAudio } from "@/lib/openai/aava";
+import { isAuthenticationError, requireBusinessId } from "@/lib/supabase/aava";
 
 export const runtime = "nodejs";
 
@@ -9,6 +10,7 @@ const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 
 export async function POST(request: Request) {
   try {
+    await requireBusinessId(request);
     const formData = await request.formData();
     const audio = formData.get("audio");
     const language = String(formData.get("language") ?? "en");
@@ -37,6 +39,7 @@ export async function POST(request: Request) {
     return NextResponse.json(transcript);
   } catch (error) {
     console.error("Aava transcription failed", error);
+    if (isAuthenticationError(error)) return NextResponse.json({ error: "Sign in to transcribe a voice note." }, { status: 401 });
     const details = error && typeof error === "object" ? error as { status?: number; code?: string; type?: string } : null;
     const message = details?.status === 429 || details?.code === "insufficient_quota" || details?.type === "insufficient_quota"
       ? "OpenAI quota is exhausted. Add billing or credits, then try the recording again."

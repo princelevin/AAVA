@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isMerchantLanguage } from "@/lib/language";
 import { analyseProduct } from "@/lib/openai/aava";
+import { isAuthenticationError, requireBusinessId } from "@/lib/supabase/aava";
 
 export const runtime = "nodejs";
 
@@ -9,6 +10,7 @@ const ACCEPTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "
 
 export async function POST(request: Request) {
   try {
+    const businessId = await requireBusinessId(request);
     const formData = await request.formData();
     const images = formData.getAll("images").filter((value): value is File => value instanceof File);
     const voiceNote = String(formData.get("voiceNote") ?? "").slice(0, 4000);
@@ -38,12 +40,13 @@ export async function POST(request: Request) {
       voiceNote,
       transcriptionLanguage: language,
       merchantContext: sellerContext,
-      context: { safetyIdentifier: request.headers.get("x-aava-safety-id") ?? "aava-anonymous" },
+      context: { safetyIdentifier: `aava-${businessId}` },
     });
 
     return NextResponse.json(result);
   } catch (error) {
     console.error("Aava product analysis failed", error);
+    if (isAuthenticationError(error)) return NextResponse.json({ error: "Sign in to analyse products." }, { status: 401 });
     const message = error instanceof Error && error.message.includes("OPENAI_API_KEY")
       ? "OpenAI is not configured yet. Add OPENAI_API_KEY to .env.local."
       : "Aava could not analyse this product. Please try again.";
