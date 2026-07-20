@@ -1,6 +1,7 @@
 "use client";
 
 import { ChangeEvent, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { ProductAnalysis } from "@/lib/ai/product";
 
 type View = "home" | "products" | "studio" | "storefront";
@@ -38,6 +39,7 @@ function BrandMark() {
 }
 
 export default function Home() {
+  const router = useRouter();
   const [view, setView] = useState<View>("home");
   const [agentState, setAgentState] = useState<AgentState>("empty");
   const [fileName, setFileName] = useState("");
@@ -236,7 +238,7 @@ export default function Home() {
           <div className="top-actions">
             <button className="language">EN <span>⌄</span></button>
             <button className="notification" aria-label="Notifications">♢<i /></button>
-            <button className="primary compact" onClick={() => { setView("studio"); setAgentState("empty"); }}>
+            <button className="primary compact" onClick={() => router.push("/products/new")}>
               <span>＋</span> Add product
             </button>
           </div>
@@ -276,19 +278,19 @@ export default function Home() {
                 </div>
                 <p className="section-copy">Add a quick photo and tell Aava what you know. It will handle the details.</p>
                 <div className="quick-create">
-                  <button onClick={() => { setView("studio"); inputRef.current?.click(); }}>
+                  <button onClick={() => router.push("/products/new")}>
                     <span className="camera-symbol">⌾</span>
                     <strong>Add product photos</strong>
                     <small>From your phone or computer</small>
                   </button>
                   <span className="or">OR</span>
-                  <button onClick={() => setView("studio")}>
+                  <button onClick={() => router.push("/products/new")}>
                     <span className="mic-symbol">●</span>
                     <strong>Start with a voice note</strong>
                     <small>Speak in English, Hindi or Gujarati</small>
                   </button>
                 </div>
-                <button className="text-link" onClick={() => setView("studio")}>See how Aava creates a listing <span>→</span></button>
+                <button className="text-link" onClick={() => router.push("/products/new")}>See how Aava creates a listing <span>→</span></button>
               </article>
 
               <aside className="suggestion-card">
@@ -311,7 +313,7 @@ export default function Home() {
           <div className="page products-page">
             <section className="page-title-row">
               <div><p className="eyebrow">YOUR CATALOG</p><h1>Products</h1><p>Everything you sell, beautifully organised.</p></div>
-              <button className="primary" onClick={() => setView("studio")}>＋ Add a product</button>
+              <button className="primary" onClick={() => router.push("/products/new")}>＋ Add a product</button>
             </section>
             <div className="catalog-toolbar">
               <label><span>⌕</span><input aria-label="Search products" placeholder="Search products" /></label>

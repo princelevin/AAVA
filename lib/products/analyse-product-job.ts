@@ -7,9 +7,9 @@ export type ProductAnalysisJob = {
   productId: string;
   sellerId: string;
   analysisId: string;
-  voiceNoteId: string;
+  voiceNoteId?: string;
   photoFiles: Array<{ path: string; mimeType: BinaryImage["mimeType"] }>;
-  voiceFile: { path: string; mimeType: string };
+  voiceFile?: { path: string; mimeType: string };
   sellerContext?: string;
 };
 
@@ -46,16 +46,19 @@ export async function runProductAnalysisJob(job: ProductAnalysisJob) {
       return { bytes: new Uint8Array(await data.arrayBuffer()), mimeType: photo.mimeType };
     }));
 
-    const { data: voiceBlob, error: voiceDownloadError } = await supabase.storage
-      .from("product-audio")
-      .download(job.voiceFile.path);
-    if (voiceDownloadError) throw voiceDownloadError;
+    let voiceNote: File | undefined;
+    if (job.voiceFile) {
+      const { data: voiceBlob, error: voiceDownloadError } = await supabase.storage
+        .from("product-audio")
+        .download(job.voiceFile.path);
+      if (voiceDownloadError) throw voiceDownloadError;
 
-    const voiceNote = new File(
-      [await voiceBlob.arrayBuffer()],
-      `merchant-voice-note.${job.voiceFile.path.split(".").pop() ?? "webm"}`,
-      { type: job.voiceFile.mimeType },
-    );
+      voiceNote = new File(
+        [await voiceBlob.arrayBuffer()],
+        `merchant-voice-note.${job.voiceFile.path.split(".").pop() ?? "webm"}`,
+        { type: job.voiceFile.mimeType },
+      );
+    }
 
     const { analysis, transcript, model } = await analyseProduct({
       photos,
@@ -66,13 +69,15 @@ export async function runProductAnalysisJob(job: ProductAnalysisJob) {
 
     const completedAt = new Date().toISOString();
 
-    const { error: voiceUpdateError } = await supabase.from("product_voice_notes").update({
-      transcript,
-      transcription_model: openAIModels.transcription,
-      transcription_status: "completed",
-      error_message: null,
-    }).eq("id", job.voiceNoteId);
-    if (voiceUpdateError) throw voiceUpdateError;
+    if (job.voiceNoteId) {
+      const { error: voiceUpdateError } = await supabase.from("product_voice_notes").update({
+        transcript,
+        transcription_model: openAIModels.transcription,
+        transcription_status: "completed",
+        error_message: null,
+      }).eq("id", job.voiceNoteId);
+      if (voiceUpdateError) throw voiceUpdateError;
+    }
 
     const { error: analysisUpdateError } = await supabase.from("product_ai_analyses").update({
       status: "completed",
@@ -97,7 +102,7 @@ export async function runProductAnalysisJob(job: ProductAnalysisJob) {
       product_attributes: { image_prompt: analysis.image_prompt },
       confidence_scores: analysis.confidence_scores,
       raw_response: analysis,
-      source_voice_transcript: transcript,
+      source_voice_transcript: transcript || null,
       seller_context: job.sellerContext ?? null,
       completed_at: completedAt,
       error_message: null,
@@ -163,21 +168,24 @@ export async function runProductAnalysisJob(job: ProductAnalysisJob) {
     const errorMessage = safeErrorMessage(error);
     const completedAt = new Date().toISOString();
 
-    await Promise.all([
+    const failureUpdates = [
       supabase.from("product_ai_analyses").update({
         status: "failed",
         error_message: errorMessage,
       }).eq("id", job.analysisId),
-      supabase.from("product_voice_notes").update({
-        transcription_status: "failed",
-        error_message: errorMessage,
-      }).eq("id", job.voiceNoteId),
       supabase.from("product_ingestion_jobs").update({
         status: "failed",
         completed_at: completedAt,
         error_message: errorMessage,
       }).eq("id", job.jobId),
-    ]);
+    ];
+    if (job.voiceNoteId) {
+      failureUpdates.push(supabase.from("product_voice_notes").update({
+        transcription_status: "failed",
+        error_message: errorMessage,
+      }).eq("id", job.voiceNoteId));
+    }
+    await Promise.all(failureUpdates);
 
     console.error("Aava product analysis job failed", { jobId: job.jobId, productId: job.productId, error });
   }
