@@ -143,12 +143,12 @@ h1, h2, .shop-brand strong { font-family: Georgia, "Times New Roman", serif; }
 .product-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .product-card { overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--card); transition: transform .2s ease, box-shadow .2s ease; }
 .product-card:hover { transform: translateY(-3px); box-shadow: var(--shadow); }
-.catalog-image { aspect-ratio: 1 / 2; background-image: url('/aava-catalog-triptych.png'); background-repeat: no-repeat; background-size: 300% auto; background-color: #e7ded1; }
-.position-left { background-position: left center; }
-.position-center { background-position: center center; }
-.position-right { background-position: right center; }
+.catalog-image { position: relative; aspect-ratio: 1 / 2; overflow: hidden; background-color: #e7ded1; }
+.catalog-sprite { position: absolute; top: -2%; width: auto; max-width: none; height: 104%; }
+.position-left .catalog-sprite { left: -2%; }
+.position-center .catalog-sprite { left: 50%; transform: translateX(-50%); }
+.position-right .catalog-sprite { right: -2%; }
 .product-image { position: relative; height: auto; }
-.product-image > button { position: absolute; top: 10px; right: 10px; width: 30px; height: 26px; border: 0; border-radius: 8px; background: rgba(255,255,255,.88); cursor: pointer; font-size: 10px; }
 .status { position: absolute; top: 10px; left: 10px; padding: 5px 8px; border-radius: 99px; font-size: 8px; font-weight: 800; }
 .status.live { background: rgba(233, 244, 236, .94); color: #35604c; }
 .status.draft { background: rgba(255,255,255,.9); color: #665e56; }

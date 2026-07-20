@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, useRef, useState } from "react";
+import { ChangeEvent, type ReactNode, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ProductAnalysis } from "@/lib/ai/product";
 import { merchantIdentity } from "@/lib/merchant";
@@ -37,6 +37,10 @@ const products = [
 
 function BrandMark() {
   return <span className="brand-mark" aria-hidden="true">आ</span>;
+}
+
+function DemoCatalogImage({ position, alt, className = "", children }: { position: string; alt: string; className?: string; children?: ReactNode }) {
+  return <div className={`catalog-image position-${position} ${className}`.trim()}><img className="catalog-sprite" src="/aava-catalog-triptych.png" alt={alt} />{children}</div>;
 }
 
 export default function Home() {
@@ -289,7 +293,7 @@ export default function Home() {
                 <p className="eyebrow">ONE SMALL WIN</p>
                 <h3>Your indigo saree is getting noticed</h3>
                 <div className="mini-product">
-                  <div className="catalog-image position-left" />
+                  <DemoCatalogImage position="left" alt="Neelam Handloom Saree" />
                   <div><strong>Neelam Saree</strong><small>184 views · 7 saves</small></div>
                 </div>
                 <p>Posting it to WhatsApp today could bring 3–5 more enquiries.</p>
@@ -414,10 +418,9 @@ function ProductGrid({ large = false, published }: { large?: boolean; published:
     <div className={large ? "product-grid large" : "product-grid"}>
       {rows.map((product, index) => (
         <article className="product-card" key={`${product.name}-${index}`}>
-          <div className={`product-image catalog-image position-${product.position}`}>
+          <DemoCatalogImage className="product-image" position={product.position} alt={product.name}>
             <span className={product.status === "Live" ? "status live" : "status draft"}>{product.status}</span>
-            <button aria-label={`More options for ${product.name}`}>•••</button>
-          </div>
+          </DemoCatalogImage>
           <div className="product-info">
             <div><h3>{product.name}</h3><p>{product.meta}</p></div>
             <strong>{product.price}</strong>
@@ -427,7 +430,7 @@ function ProductGrid({ large = false, published }: { large?: boolean; published:
       ))}
       {large && products.concat(products).slice(0, 3).map((product, index) => (
         <article className="product-card muted-card" key={`extra-${index}`}>
-          <div className={`product-image catalog-image position-${product.position}`}><span className="status live">Live</span><button>•••</button></div>
+          <DemoCatalogImage className="product-image" position={product.position} alt={["Saanjh Tissue Saree", "Kesar Everyday Kurta", "Noor Wedding Lehenga"][index]}><span className="status live">Live</span></DemoCatalogImage>
           <div className="product-info"><div><h3>{["Saanjh Tissue Saree", "Kesar Everyday Kurta", "Noor Wedding Lehenga"][index]}</h3><p>{product.meta}</p></div><strong>{["₹3,200", "₹1,590", "₹7,400"][index]}</strong></div>
           <div className="product-footer"><span>{["62 views", "141 views", "88 views"][index]}</span><button>Edit <span>→</span></button></div>
         </article>
@@ -481,10 +484,7 @@ function DraftResult({
     <div className="draft-result">
       <div className="draft-top"><div><p className="eyebrow">YOUR LISTING IS READY</p><h2>Beautiful work, {merchantIdentity.name}.</h2></div><span>{Math.round(draft.price_suggestion.confidence * 100)}% confident</span></div>
       <div className="draft-body">
-        <div className={imageUrl ? "draft-image user-draft-image" : "draft-image catalog-image position-left"}>
-          {imageUrl && <img src={imageUrl} alt={draft.title} />}
-          <button onClick={onGenerateImage} disabled={generatingImage}>{generatingImage ? "Creating…" : "✦ Create catalog image"}</button>
-        </div>
+        {imageUrl ? <div className="draft-image user-draft-image"><img src={imageUrl} alt={draft.title} /><button onClick={onGenerateImage} disabled={generatingImage}>{generatingImage ? "Creating…" : "✦ Create catalog image"}</button></div> : <DemoCatalogImage className="draft-image" position="left" alt={draft.title}><button onClick={onGenerateImage} disabled={generatingImage}>{generatingImage ? "Creating…" : "✦ Create catalog image"}</button></DemoCatalogImage>}
         <div className="draft-content">
           <div className="edit-label"><span>Product title</span><button>✎ Edit</button></div>
           <h3>{draft.title}</h3>
@@ -509,8 +509,8 @@ function Storefront({ onBack }: { onBack: () => void }) {
     <div className="storefront-page">
       <div className="store-preview-bar"><button onClick={onBack}>← Back to Aava</button><span><i /> Your storefront is live</span><button>Copy shop link</button></div>
       <header className="shop-header"><div className="shop-brand"><span>M</span><div><strong>{merchantIdentity.boutiqueName.toUpperCase()}</strong><small>by {merchantIdentity.name}</small></div></div><nav><a href="#collection">New arrivals</a><a href="#collection">Sarees</a><a href="#collection">Kurta sets</a><a href="#about">Our story</a></nav><button>◉ WhatsApp us</button></header>
-      <section className="shop-hero"><div><p>THE MONSOON EDIT</p><h1>Made slowly.<br />Worn beautifully.</h1><span>Thoughtful Indian wear, handpicked from weavers and makers across the country.</span><a href="#collection">Explore the collection →</a></div><div className="shop-hero-image catalog-image position-left"><span>New arrival</span></div></section>
-      <section className="shop-collection" id="collection"><p>FRESHLY ADDED</p><h2>Pieces you’ll keep reaching for</h2><div className="shop-grid">{products.map((product) => <article key={product.name}><div className={`catalog-image position-${product.position}`}><button aria-label={`Save ${product.name}`}>♡</button></div><h3>{product.name}</h3><p>{product.meta.split("·")[0]}</p><strong>{product.price}</strong><button className="order-button">Enquire on WhatsApp</button></article>)}</div></section>
+      <section className="shop-hero"><div><p>THE MONSOON EDIT</p><h1>Made slowly.<br />Worn beautifully.</h1><span>Thoughtful Indian wear, handpicked from weavers and makers across the country.</span><a href="#collection">Explore the collection →</a></div><DemoCatalogImage className="shop-hero-image" position="left" alt="Neelam Handloom Saree"><span>New arrival</span></DemoCatalogImage></section>
+      <section className="shop-collection" id="collection"><p>FRESHLY ADDED</p><h2>Pieces you’ll keep reaching for</h2><div className="shop-grid">{products.map((product) => <article key={product.name}><DemoCatalogImage position={product.position} alt={product.name}><button aria-label={`Save ${product.name}`}>♡</button></DemoCatalogImage><h3>{product.name}</h3><p>{product.meta.split("·")[0]}</p><strong>{product.price}</strong><button className="order-button">Enquire on WhatsApp</button></article>)}</div></section>
       <section className="shop-story" id="about"><p>“Every piece in {merchantIdentity.boutiqueName} is chosen the way I would choose for a friend—with care, honesty, and a love for Indian craft.”</p><span>— {merchantIdentity.name}</span></section>
     </div>
   );
