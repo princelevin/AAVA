@@ -10,7 +10,18 @@ import { clearCaptureDraftForProduct } from "@/lib/client/capture-draft";
 type Phase = "processing" | "questions" | "generating" | "review" | "published" | "error";
 type ReviewChoice = "approved" | "rejected";
 type Positioning = "budget" | "mid" | "premium";
+type VisualStyle = "auto" | "vintage" | "modern" | "elegant" | "minimal" | "festive" | "editorial";
 type JobStatus = "queued" | "running" | "completed" | "failed";
+
+const visualStyleOptions: Array<{ value: VisualStyle; label: string; detail: string }> = [
+  { value: "auto", label: "Aava decides", detail: "Best fit for this piece" },
+  { value: "vintage", label: "Vintage", detail: "Heritage warmth" },
+  { value: "modern", label: "Modern", detail: "Fresh and contemporary" },
+  { value: "elegant", label: "Elegant", detail: "Refined and graceful" },
+  { value: "minimal", label: "Minimal", detail: "Clean, quiet luxury" },
+  { value: "festive", label: "Festive", detail: "Rich celebratory glow" },
+  { value: "editorial", label: "Editorial", detail: "Fashion-magazine drama" },
+];
 
 type MediaAsset = {
   id: string;
@@ -68,7 +79,7 @@ type Listing = {
   short_caption?: string | null;
   instagram_captions?: Array<{ angle: string; caption: string; hashtags: string[] }>;
   hashtags?: string[];
-  generation_metadata?: { highlights?: string[] };
+  generation_metadata?: { highlights?: string[]; requested_visual_style?: string; resolved_visual_style?: string; visual_style_reason?: string };
   review_status?: string;
 };
 
@@ -125,6 +136,7 @@ export default function ProductWorkflowPage() {
   const [processStep, setProcessStep] = useState(0);
   const [generationStep, setGenerationStep] = useState(0);
   const [positioning, setPositioning] = useState<Positioning>("mid");
+  const [visualStyle, setVisualStyle] = useState<VisualStyle>("auto");
   const [costPrice, setCostPrice] = useState("");
   const [deliveryIncluded, setDeliveryIncluded] = useState<"yes" | "no">("yes");
   const [selectedOriginal, setSelectedOriginal] = useState(0);
@@ -234,7 +246,7 @@ export default function ProductWorkflowPage() {
       const generationResponse = await fetch(`/api/products/${productId}/generate-assets`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ language: "en-IN", tone: positioning === "premium" ? "luxurious, editorial and specific" : positioning === "budget" ? "friendly, practical and value-led" : "warm, polished and specific", quality: "hd", fidelityThreshold: 0.82 }),
+        body: JSON.stringify({ language: "en-IN", tone: positioning === "premium" ? "luxurious, editorial and specific" : positioning === "budget" ? "friendly, practical and value-led" : "warm, polished and specific", quality: "hd", fidelityThreshold: 0.88, visualStyle }),
       });
       const assets = await generationResponse.json() as { listingVersionId?: string; error?: string };
       if (!generationResponse.ok || !assets.listingVersionId) throw new Error(assets.error ?? "Aava could not create the asset set.");
@@ -321,8 +333,8 @@ export default function ProductWorkflowPage() {
       </header>
 
       {phase === "processing" && <ProcessingView step={processStep} originals={originals} message={message} />}
-      {phase === "questions" && <QuestionsView positioning={positioning} setPositioning={setPositioning} costPrice={costPrice} setCostPrice={setCostPrice} deliveryIncluded={deliveryIncluded} setDeliveryIncluded={setDeliveryIncluded} onContinue={answerQuestions} error={error} />}
-      {phase === "generating" && <GeneratingView step={generationStep} originals={originals} />}
+      {phase === "questions" && <QuestionsView positioning={positioning} setPositioning={setPositioning} visualStyle={visualStyle} setVisualStyle={setVisualStyle} costPrice={costPrice} setCostPrice={setCostPrice} deliveryIncluded={deliveryIncluded} setDeliveryIncluded={setDeliveryIncluded} onContinue={answerQuestions} error={error} />}
+      {phase === "generating" && <GeneratingView step={generationStep} originals={originals} visualStyle={visualStyle} />}
       {phase === "review" && analysis && pricing && listing && (
         <ReviewView
           workflow={workflow}
@@ -391,13 +403,13 @@ function ProcessingView({ step, originals, message }: { step: number; originals:
   );
 }
 
-function QuestionsView({ positioning, setPositioning, costPrice, setCostPrice, deliveryIncluded, setDeliveryIncluded, onContinue, error }: { positioning: Positioning; setPositioning: (value: Positioning) => void; costPrice: string; setCostPrice: (value: string) => void; deliveryIncluded: "yes" | "no"; setDeliveryIncluded: (value: "yes" | "no") => void; onContinue: () => void; error: string }) {
+function QuestionsView({ positioning, setPositioning, visualStyle, setVisualStyle, costPrice, setCostPrice, deliveryIncluded, setDeliveryIncluded, onContinue, error }: { positioning: Positioning; setPositioning: (value: Positioning) => void; visualStyle: VisualStyle; setVisualStyle: (value: VisualStyle) => void; costPrice: string; setCostPrice: (value: string) => void; deliveryIncluded: "yes" | "no"; setDeliveryIncluded: (value: "yes" | "no") => void; onContinue: () => void; error: string }) {
   return (
     <section className="questions-page">
       <div className="question-ready"><span>✓</span><div><small>PRODUCT PROFILE COMPLETE</small><strong>Aava understands the piece.</strong></div></div>
-      <p className="capture-kicker"><span /> TWO QUICK QUESTIONS</p>
-      <h1>Help Aava price it<br /><em>like you would.</em></h1>
-      <p className="question-intro">Your answers shape the selling strategy. There are no wrong choices.</p>
+      <p className="capture-kicker"><span /> A FEW QUICK CHOICES</p>
+      <h1>Shape how Aava<br /><em>sells the piece.</em></h1>
+      <p className="question-intro">Choose the price position and visual mood. Leave the style on Auto and Aava will art-direct it from the product itself.</p>
 
       <div className="question-card">
         <div className="question-number">01</div>
@@ -414,6 +426,16 @@ function QuestionsView({ positioning, setPositioning, costPrice, setCostPrice, d
           <div className="cost-row"><label><span>YOUR COST PRICE</span><div>₹ <input inputMode="numeric" value={costPrice} onChange={(event) => setCostPrice(event.target.value.replace(/\D/g, ""))} placeholder="1,350" /></div></label><div className="delivery-toggle"><span>Delivery in selling price?</span><div><button className={deliveryIncluded === "yes" ? "selected" : ""} onClick={() => setDeliveryIncluded("yes")}>Yes</button><button className={deliveryIncluded === "no" ? "selected" : ""} onClick={() => setDeliveryIncluded("no")}>No</button></div></div></div>
         </div>
       </div>
+
+      <div className="question-card">
+        <div className="question-number">03</div>
+        <div className="question-body"><h2>How should the photos feel?</h2><p>Aava rebuilds the set and lighting professionally while keeping the garment itself true.</p>
+          <div className="visual-style-options">
+            {visualStyleOptions.map((option) => <button type="button" key={option.value} className={visualStyle === option.value ? "selected" : ""} onClick={() => setVisualStyle(option.value)}><strong>{option.label}</strong><small>{option.detail}</small><i>{visualStyle === option.value ? "✓" : ""}</i>{option.value === "auto" && <b>RECOMMENDED</b>}</button>)}
+          </div>
+          <p className="visual-style-note">Auto uses the product profile: for example, elegant for silk sarees, modern for casual kurtas, and festive for embellished occasionwear.</p>
+        </div>
+      </div>
       {error && <p className="capture-error" role="alert"><span>!</span>{error}</p>}
       <button className="question-continue" onClick={onContinue}><span>CONTINUE WITH AAVA</span><i>→</i></button>
       <p className="question-private">✦ Aava uses these answers only for this product.</p>
@@ -421,14 +443,14 @@ function QuestionsView({ positioning, setPositioning, costPrice, setCostPrice, d
   );
 }
 
-function GeneratingView({ step, originals }: { step: number; originals: MediaAsset[] }) {
+function GeneratingView({ step, originals, visualStyle }: { step: number; originals: MediaAsset[]; visualStyle: VisualStyle }) {
   const tasks = ["Building three price strategies", "Creating a clean catalog image", "Placing the product in a lifestyle scene", "Crafting the campaign visual", "Writing titles, descriptions and captions"];
   return (
     <section className="generation-page">
       <div className="generation-orbit"><span>आ</span>{Array.from({ length: 5 }).map((_, index) => <i key={index} />)}</div>
       <p className="capture-kicker"><span /> AUTONOMOUS COMMERCE STUDIO</p>
       <h1>Aava is building<br />your complete listing.</h1>
-      <p>Images, pricing and words are being created together—then checked against your original.</p>
+      <p>{visualStyle === "auto" ? "Aava is choosing the best visual direction from the product itself." : `Aava is art-directing this piece in a ${visualStyle} style.`} Every image is then checked against your original.</p>
       <div className="generation-grid">
         <div className="generation-original">{originals[0] ? <img src={originals[0].imageUrl} alt="Original product" /> : <div />}<span>YOUR ORIGINAL</span></div>
         <div className="generation-arrow"><i>✦</i><span /><span /><span /></div>
@@ -456,11 +478,12 @@ function ReviewView({ workflow, analysis, pricing, listing, originals, generated
   const confidence = analysis.confidence_scores?.overall ?? workflow?.product.ai_confidence;
   const rawDescription = typeof analysis.raw_response?.description === "string" ? analysis.raw_response.description : null;
   const analysisRead = analysis.selling_points?.length ? analysis.selling_points.join(" · ") : rawDescription || analysis.seller_context || analysis.source_voice_transcript || "Aava did not return an additional product summary.";
+  const resolvedStyle = listing.generation_metadata?.resolved_visual_style;
   return (
     <section className="review-page">
       <div className="review-title-row"><div><p className="capture-kicker"><span /> READY FOR YOUR EYES</p><h1>Aava made the first draft.<br /><em>You make the final call.</em></h1><p>Compare every generated asset with your original, then approve what feels true.</p></div><div className="review-summary"><span>✦</span><div><small>AI CONFIDENCE</small><strong>{typeof confidence === "number" ? `${Math.round(confidence * 100)}%` : "—"}</strong></div></div></div>
 
-      <div className="review-section-title"><div><span>01</span><div><h2>Visual direction</h2><p>Original photos stay on the left. Aava&apos;s catalog-ready versions are on the right.</p></div></div><button onClick={approveEverything}>✓ Approve everything</button></div>
+      <div className="review-section-title"><div><span>01</span><div><h2>Visual direction {resolvedStyle && <b className="resolved-style">{titleCase(resolvedStyle)}</b>}</h2><p>{listing.generation_metadata?.visual_style_reason || "Original photos stay on the left. Aava's catalog-ready versions are on the right."}</p></div></div><button onClick={approveEverything}>✓ Approve everything</button></div>
       <div className="comparison-grid">
         <article className="original-panel"><header><span>YOUR ORIGINAL</span><small>{originals.length} PHOTO{originals.length === 1 ? "" : "S"}</small></header><div className="comparison-image">{originals[selectedOriginal] && <img src={originals[selectedOriginal].imageUrl} alt="Merchant original" />}</div><div className="comparison-thumbs">{originals.map((image, index) => <button className={index === selectedOriginal ? "selected" : ""} onClick={() => setSelectedOriginal(index)} key={image.id}><img src={image.imageUrl} alt={`Original ${index + 1}`} /></button>)}</div><p>Untouched merchant upload</p></article>
         <div className="compare-bridge"><span>✦</span><i /><b>MATCH<br />CHECK</b></div>

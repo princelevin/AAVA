@@ -42,6 +42,7 @@ export async function GET(request: Request, context: { params: Promise<{ product
     const reviewStatus = (targetType: string, targetId: string) => decisions.find((item) => item.targetType === targetType && item.targetId === targetId)?.decision ?? "pending";
     const targetCustomer = analysis?.target_customer && typeof analysis.target_customer === "object" ? analysis.target_customer.summary : null;
     const pricing = truth.pricing;
+    const generation = asRecord(truth.generation);
     const task = taskResult.data;
     const taskPayload = asRecord(task?.result);
 
@@ -64,7 +65,12 @@ export async function GET(request: Request, context: { params: Promise<{ product
       listing: generated.length > 0 && textAssets.title ? {
         id: product.id, language: textAssets.language ?? "en-IN", title: textAssets.title, short_description: textAssets.short_description ?? null,
         description: textAssets.long_description ?? "", short_caption: textAssets.short_caption ?? null, instagram_captions: textAssets.instagram_captions ?? [],
-        hashtags: textAssets.hashtags ?? product.suggested_keywords ?? [], generation_metadata: { highlights: textAssets.highlights ?? [], tone: textAssets.tone, model: textAssets.model }, review_status: reviewStatus("listing", product.id),
+        hashtags: textAssets.hashtags ?? product.suggested_keywords ?? [], generation_metadata: {
+          highlights: textAssets.highlights ?? [], tone: textAssets.tone, model: textAssets.model,
+          requested_visual_style: generation.requested_visual_style,
+          resolved_visual_style: generation.resolved_visual_style,
+          visual_style_reason: generation.visual_style_reason,
+        }, review_status: reviewStatus("listing", product.id),
       } : null,
       originals: (imageResult.data ?? []).filter((image) => image.image_type === "original").map((image) => ({ id: image.id, origin: "merchant_upload", type: "original", imageUrl: image.url, altText: product.name, reviewStatus: null, fidelity: null })),
       generatedImages: generated.map((image) => ({

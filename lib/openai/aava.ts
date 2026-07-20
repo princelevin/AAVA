@@ -5,6 +5,7 @@
  * code. Never import this module into a Client Component.
  */
 
+import { toFile } from "openai";
 import { z } from "zod";
 import { merchantLanguages, type MerchantLanguage } from "@/lib/language";
 import { getOpenAI, openAIModels } from "@/lib/openai";
@@ -29,6 +30,38 @@ export type AavaRequestContext = {
 export type ProductKnowledge = ProductAnalysis | Record<string, unknown>;
 
 export type ProductImageVariant = "catalog" | "lifestyle" | "campaign";
+export const visualStyles = ["vintage", "modern", "elegant", "minimal", "festive", "editorial"] as const;
+export type ProductVisualStyle = (typeof visualStyles)[number];
+export type RequestedVisualStyle = ProductVisualStyle | "auto";
+
+const visualDirectionSchema = z.object({
+  style: z.enum(visualStyles),
+  reason: z.string().min(20).max(300),
+  art_direction: z.string().min(30).max(500),
+  lighting: z.string().min(15).max(240),
+  background: z.string().min(15).max(240),
+  composition: z.string().min(15).max(240),
+  styling: z.string().min(15).max(240),
+  avoid: z.array(z.string()).min(2).max(10),
+});
+
+export type ProductVisualDirection = z.infer<typeof visualDirectionSchema>;
+
+const visualDirectionJsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    style: { type: "string", enum: visualStyles },
+    reason: { type: "string" },
+    art_direction: { type: "string" },
+    lighting: { type: "string" },
+    background: { type: "string" },
+    composition: { type: "string" },
+    styling: { type: "string" },
+    avoid: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 10 },
+  },
+  required: ["style", "reason", "art_direction", "lighting", "background", "composition", "styling", "avoid"],
+} as const;
 
 export type SearchableProduct = {
   id: string;
@@ -407,6 +440,38 @@ async function structuredResponse<T>(options: {
   return options.validator.parse(JSON.parse(response.output_text));
 }
 
+export async function resolveProductVisualDirection(options: {
+  product: ProductKnowledge;
+  requestedStyle?: RequestedVisualStyle;
+  context?: AavaRequestContext;
+}) {
+  const requestedStyle = options.requestedStyle ?? "auto";
+  const direction = await structuredResponse({
+    name: "aava_product_visual_direction",
+    description: "A product-specific professional photography direction for an Indian fashion listing",
+    schema: visualDirectionJsonSchema,
+    validator: visualDirectionSchema,
+    context: options.context,
+    prompt: [
+      "Act as a senior Indian fashion ecommerce art director. Create one precise photography direction for this product.",
+      requestedStyle === "auto"
+        ? "Choose the best style from vintage, modern, elegant, minimal, festive, or editorial based on the product itself. Elegant usually suits silk sarees and refined occasionwear; modern suits casual kurtas and everyday contemporary pieces; vintage suits heritage or handloom character; festive suits celebratory embellished pieces; minimal suits clean solids and quiet basics; editorial is for genuinely fashion-forward statement pieces. Do not default everything to editorial."
+        : `The merchant selected ${requestedStyle}. Keep that exact style, but tailor it to this specific garment.`,
+      "The direction must produce a genuinely new professional fashion photograph—not a filter applied to the merchant's phone photo.",
+      "Plan a clean set, professional lighting, believable material texture, deliberate composition and restrained styling. The garment is the hero.",
+      "Never change product identity: category, silhouette, colors, border, motifs, print placement, weave, embroidery, embellishments, included pieces or proportions.",
+      "List distracting merchant-photo elements to avoid, such as bedsheets, household clutter, hangers, hands, harsh flash, blur, noise, compression artifacts and accidental creases.",
+      `Product understanding: ${compactJson(options.product, 20_000)}`,
+    ].join("\n\n"),
+  });
+
+  if (requestedStyle !== "auto" && direction.style !== requestedStyle) {
+    throw new Error("OpenAI returned a visual direction that ignored the merchant's selected style");
+  }
+
+  return { direction, requestedStyle, model: openAIModels.text };
+}
+
 export async function transcribeMerchantAudio(options: {
   audio: File;
   language?: MerchantLanguage;
@@ -619,45 +684,79 @@ export async function writeCompleteListingContent(options: {
 export async function generateProductImageVariant(options: {
   product: ProductKnowledge;
   variant: ProductImageVariant;
+  originalPhotos?: ImageSource[];
+  visualDirection?: ProductVisualDirection;
+  correctionNotes?: string[];
   quality?: "standard" | "hd";
   context?: AavaRequestContext;
 }) {
   const directions: Record<ProductImageVariant, string[]> = {
     catalog: [
-      "Create a clean premium ecommerce catalog photograph.",
-      "Show the complete garment clearly in a neat flat-lay, hanger, or mannequin presentation, whichever best preserves its construction. Do not use a person.",
-      "Use a seamless warm ivory or very light neutral background, soft even studio lighting, accurate color, and minimal shadows.",
+      "Create a clean, premium ecommerce catalog photograph with the polish of a professional fashion studio.",
+      "Show the complete garment clearly on a high-quality mannequin or controlled flat-lay, whichever best preserves its construction. Do not use a person.",
+      "Use a seamless art-directed studio set, color-managed lighting, crisp edge definition, realistic fine fabric texture and soft controlled shadows.",
     ],
     lifestyle: [
-      "Create an aspirational but believable lifestyle photograph centered on the product.",
-      "Show the garment worn naturally by one adult model in an elegant setting that fits the verified occasion, while keeping the garment fully visible and dominant.",
-      "Use natural editorial lighting and a restrained environment. Do not add accessories that obscure the garment.",
+      "Create an aspirational but believable professional lifestyle fashion photograph centered on the product.",
+      "Show the garment worn naturally by one adult Indian model in a carefully art-directed setting that fits the verified occasion, while keeping the garment fully visible and dominant.",
+      "Use photographer-quality naturalistic lighting, authentic drape and a restrained environment. Do not add accessories that obscure the garment.",
     ],
     campaign: [
-      "Create a striking high-fashion campaign photograph centered on the product.",
-      "Use a dramatic editorial composition, deep navy or plum atmosphere, restrained warm-gold accents, and cinematic lighting while keeping the garment readable.",
-      "The result should feel premium and art-directed, but must not alter or obscure product-defining details.",
+      "Create a striking, magazine-quality fashion campaign photograph centered on the product.",
+      "Use a deliberate editorial composition and cinematic professional lighting shaped by the selected visual direction while keeping the garment fully readable.",
+      "The result should feel premium and art-directed, but must not alter, hide or stylize away product-defining details.",
     ],
   };
 
   const prompt = [
-    "Generate a photorealistic vertical image of this exact Indian fashion product.",
-    "Preserve the described garment category, silhouette, primary and secondary colors, border, pattern, weave appearance, embroidery, embellishments, drape, and included pieces. Omit uncertain details instead of inventing them.",
+    options.originalPhotos?.length
+      ? `Use the ${options.originalPhotos.length} input photo${options.originalPhotos.length === 1 ? "" : "s"} strictly as visual identity references for the exact same Indian fashion product.`
+      : "Generate a photorealistic vertical image of this exact Indian fashion product.",
+    "Re-photograph the garment in a genuinely professional production: rebuild the set, lighting, camera work, styling and presentation from scratch. This must not look like a filtered, sharpened or background-blurred phone photo.",
+    "Remove the merchant-photo environment completely, including bedsheets, household backgrounds, floors, hangers, hands, harsh phone flash, blur, digital noise, compression artifacts and accidental presentation creases.",
+    "Preserve product identity exactly: garment category, silhouette, proportions, primary and secondary colors, border width and placement, motifs, print placement, weave appearance, embroidery, embellishments, drape and included pieces. Omit uncertain details instead of inventing them.",
+    "Render physically believable fabric, stitching and surface texture with accurate color and commercial-grade sharpness. Keep the full garment comfortably inside frame; do not crop hems, borders, sleeves, dupattas or pallus.",
+    options.visualDirection ? `Selected art direction (${options.visualDirection.style}): ${compactJson(options.visualDirection, 2_000)}` : "Art direction: refined modern ecommerce studio.",
     ...directions[options.variant],
     "Show only one product look. Do not add text, logos, watermarks, price labels, extra garments, or misleading product details.",
+    options.correctionNotes?.length ? `Mandatory corrections from the previous fidelity review: ${options.correctionNotes.join("; ")}` : "No previous correction notes.",
     `Product understanding: ${compactJson(options.product, 2_800)}`,
-  ].join("\n\n").slice(0, 4_000);
+  ].join("\n\n").slice(0, 12_000);
 
-  const result = await getOpenAI().images.generate({
-    model: openAIModels.image,
-    prompt,
-    size: "1024x1792",
-    quality: options.quality ?? "hd",
-    style: options.variant === "campaign" ? "vivid" : "natural",
-    response_format: "b64_json",
-    n: 1,
-    user: options.context?.safetyIdentifier ?? "aava-server",
-  });
+  const quality = options.quality === "standard" ? "medium" : "high";
+  const references = options.originalPhotos?.slice(0, 6) ?? [];
+  const result = references.length
+    ? await getOpenAI().images.edit({
+      model: openAIModels.image,
+      image: await Promise.all(references.map(async (source, index) => {
+        if (source instanceof File) return source;
+        if (typeof source === "string") {
+          const response = await fetch(source);
+          if (!response.ok) throw new Error("A product reference photo could not be downloaded");
+          return toFile(new Uint8Array(await response.arrayBuffer()), `product-reference-${index + 1}`, { type: response.headers.get("content-type") ?? "image/jpeg" });
+        }
+        const extension = source.mimeType === "image/png" ? "png" : source.mimeType === "image/webp" ? "webp" : "jpg";
+        return toFile(source.bytes, `product-reference-${index + 1}.${extension}`, { type: source.mimeType });
+      })),
+      prompt,
+      size: "1024x1536",
+      quality,
+      input_fidelity: "high",
+      background: "opaque",
+      output_format: "png",
+      n: 1,
+      user: options.context?.safetyIdentifier ?? "aava-server",
+    })
+    : await getOpenAI().images.generate({
+      model: openAIModels.image,
+      prompt,
+      size: "1024x1536",
+      quality,
+      background: "opaque",
+      output_format: "png",
+      n: 1,
+      user: options.context?.safetyIdentifier ?? "aava-server",
+    });
 
   const image = result.data?.[0];
   if (!image?.b64_json) throw new Error(`The image model returned no ${options.variant} image data`);
@@ -669,6 +768,7 @@ export async function generateProductImageVariant(options: {
     prompt,
     revisedPrompt: image.revised_prompt ?? null,
     model: openAIModels.image,
+    sourcePhotoCount: references.length,
   };
 }
 
@@ -680,7 +780,7 @@ export async function generateListingImage(options: {
   context?: AavaRequestContext;
 }) {
   if (options.size && options.size !== "1024x1792") {
-    throw new Error("Aava product catalog generation currently uses a vertical 1024x1792 canvas");
+    throw new Error("Aava product catalog generation currently uses a vertical canvas");
   }
   const result = await generateProductImageVariant({
     product: {
@@ -719,13 +819,14 @@ export async function checkGeneratedImageFidelity(options: {
     prompt: [
       "Compare the final image to every preceding original product photo. The final image is AI-generated.",
       "Check product identity, primary and secondary colors, fabric appearance, print, border, embroidery, embellishments, included pieces and silhouette.",
-      "Penalize invented, removed, recolored or distorted product-defining details. Ignore intentional studio-background and lighting changes.",
-      `Passing threshold: ${options.minimumScore ?? 0.82}. Set passed=false when the similarity score is below this threshold or any blocking issue could mislead a buyer.`,
+      "Penalize invented, removed, recolored or distorted product-defining details. A beautiful image must still fail if it misrepresents the garment.",
+      "Ignore intentional changes to the room, set, model, mannequin, pose, lighting and camera angle. Those changes are expected because the goal is a completely new professional photograph, not a filtered phone photo.",
+      `Passing threshold: ${options.minimumScore ?? 0.88}. Set passed=false when the similarity score is below this threshold or any blocking issue could mislead a buyer.`,
       options.product ? `Expected product facts: ${compactJson(options.product)}` : "No separate product facts were supplied.",
     ].join("\n\n"),
   });
 
-  const threshold = options.minimumScore ?? 0.82;
+  const threshold = options.minimumScore ?? 0.88;
   return {
     result: {
       ...result,

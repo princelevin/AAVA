@@ -101,3 +101,22 @@ test("keeps published storefront products visible while their catalog image is b
   assert.match(source, /generatedImages\.length \? generatedImages : originalImage \? \[originalImage\] : \[\]/);
   assert.doesNotMatch(source, /if \(!productImages\.length\) return \[\]/);
 });
+
+test("creates professional listing images from the merchant's real product photos", async () => {
+  const files = [
+    "../lib/openai.ts",
+    "../lib/openai/aava.ts",
+    "../app/api/products/[productId]/generate-assets/route.ts",
+    "../app/products/[productId]/page.tsx",
+  ];
+  const source = (await Promise.all(files.map((file) => readFile(new URL(file, import.meta.url), "utf8")))).join("\n");
+  assert.match(source, /gpt-image-2/);
+  assert.match(source, /images\.edit/);
+  assert.match(source, /input_fidelity: "high"/);
+  assert.match(source, /originalPhotos/);
+  assert.match(source, /visualStyle: z\.enum\(\["auto", \.\.\.visualStyles\]\)/);
+  assert.match(source, /"vintage", "modern", "elegant", "minimal", "festive", "editorial"/);
+  assert.match(source, /requested_visual_style/);
+  assert.match(source, /generationAttempts = 2/);
+  assert.match(source, /This must not look like a filtered, sharpened or background-blurred phone photo/);
+});

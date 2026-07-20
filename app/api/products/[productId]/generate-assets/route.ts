@@ -1,12 +1,18 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { checkGeneratedImageFidelity, generateProductImageVariant, writeCompleteListingContent, type BinaryImage, type ProductImageVariant } from "@/lib/openai/aava";
+import { checkGeneratedImageFidelity, generateProductImageVariant, resolveProductVisualDirection, visualStyles, writeCompleteListingContent, type BinaryImage, type ProductImageVariant } from "@/lib/openai/aava";
 import { AAVA_BUCKETS, AAVA_TABLES, asTruthRecord, businessIdFromRequest, mimeTypeFromPath, publicObjectUrl, requireAavaAdmin, safeTaskError, storagePathFromPublicUrl } from "@/lib/supabase/aava";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
 const paramsSchema = z.object({ productId: z.string().uuid() });
-const requestSchema = z.object({ language: z.string().trim().min(2).max(40).default("en-IN"), tone: z.string().trim().min(3).max(160).default("premium, warm and specific"), quality: z.enum(["standard", "hd"]).default("hd"), fidelityThreshold: z.number().min(0.5).max(1).default(0.82) });
+const requestSchema = z.object({
+  language: z.string().trim().min(2).max(40).default("en-IN"),
+  tone: z.string().trim().min(3).max(160).default("premium, warm and specific"),
+  quality: z.enum(["standard", "hd"]).default("hd"),
+  fidelityThreshold: z.number().min(0.5).max(1).default(0.88),
+  visualStyle: z.enum(["auto", ...visualStyles]).default("auto"),
+});
 const variants: ProductImageVariant[] = ["catalog", "lifestyle", "campaign"];
 function apiError(message: string, status: number) { return NextResponse.json({ error: message }, { status }); }
 function decodeBase64(value: string) { return Uint8Array.from(atob(value), (character) => character.charCodeAt(0)); }
@@ -44,16 +50,56 @@ export async function POST(request: Request, context: { params: Promise<{ produc
       return { bytes: new Uint8Array(await data.arrayBuffer()), mimeType: mimeTypeFromPath(path) };
     }));
     const safetyIdentifier = `aava-${businessId}`;
-    const [{ content, model: textModel }, generated] = await Promise.all([
+    const [{ content, model: textModel }, { direction, requestedStyle, model: directionModel }] = await Promise.all([
       writeCompleteListingContent({ product: truth.analysis, price: Number(product.selling_price), language: body.language, tone: body.tone, context: { safetyIdentifier } }),
-      Promise.all(variants.map((variant) => generateProductImageVariant({ product: truth.analysis!, variant, quality: body.quality, context: { safetyIdentifier } }))),
+      resolveProductVisualDirection({ product: truth.analysis, requestedStyle: body.visualStyle, context: { safetyIdentifier } }),
     ]);
-    const generatedBytes = generated.map((image) => ({ ...image, bytes: decodeBase64(image.base64) }));
-    const fidelity = [] as Awaited<ReturnType<typeof checkGeneratedImageFidelity>>[];
-    for (const image of generatedBytes) fidelity.push(await checkGeneratedImageFidelity({ originalPhotos, generatedImage: { bytes: image.bytes, mimeType: "image/png" }, product: truth.analysis, minimumScore: body.fidelityThreshold, context: { safetyIdentifier } }));
+    const generated = await Promise.all(variants.map(async (variant) => {
+      let image = await generateProductImageVariant({
+        product: truth.analysis!,
+        variant,
+        originalPhotos,
+        visualDirection: direction,
+        quality: body.quality,
+        context: { safetyIdentifier },
+      });
+      let bytes = decodeBase64(image.base64);
+      let fidelity = await checkGeneratedImageFidelity({
+        originalPhotos,
+        generatedImage: { bytes, mimeType: "image/png" },
+        product: truth.analysis,
+        minimumScore: body.fidelityThreshold,
+        context: { safetyIdentifier },
+      });
+      let generationAttempts = 1;
+
+      if (!fidelity.result.passed) {
+        const correctionNotes = [...fidelity.result.blocking_issues, ...fidelity.result.differences].slice(0, 8);
+        image = await generateProductImageVariant({
+          product: truth.analysis!,
+          variant,
+          originalPhotos,
+          visualDirection: direction,
+          correctionNotes: correctionNotes.length ? correctionNotes : ["Match the exact product identity and fine garment details more closely."],
+          quality: body.quality,
+          context: { safetyIdentifier },
+        });
+        bytes = decodeBase64(image.base64);
+        fidelity = await checkGeneratedImageFidelity({
+          originalPhotos,
+          generatedImage: { bytes, mimeType: "image/png" },
+          product: truth.analysis,
+          minimumScore: body.fidelityThreshold,
+          context: { safetyIdentifier },
+        });
+        generationAttempts = 2;
+      }
+
+      return { ...image, bytes, fidelity, generationAttempts };
+    }));
 
     const imageRows = [] as Array<Record<string, unknown>>;
-    for (const [index, image] of generatedBytes.entries()) {
+    for (const [index, image] of generated.entries()) {
       const path = `${businessId}/${productId}/${image.variant}/${crypto.randomUUID()}.png`;
       const { error } = await supabase.storage.from(AAVA_BUCKETS.generated).upload(path, image.bytes, { contentType: "image/png", cacheControl: "31536000", upsert: false });
       if (error) throw error;
@@ -62,9 +108,19 @@ export async function POST(request: Request, context: { params: Promise<{ produc
         product_id: productId,
         url: publicObjectUrl(supabase, AAVA_BUCKETS.generated, path),
         image_type: image.variant,
-        fidelity_score: fidelity[index].result.similarity_score,
-        fidelity_result: { ...fidelity[index].result, model: fidelity[index].model, image_model: image.model, prompt: image.prompt, revised_prompt: image.revisedPrompt },
-        fidelity_passed: fidelity[index].result.passed,
+        fidelity_score: image.fidelity.result.similarity_score,
+        fidelity_result: {
+          ...image.fidelity.result,
+          model: image.fidelity.model,
+          image_model: image.model,
+          prompt: image.prompt,
+          revised_prompt: image.revisedPrompt,
+          source_photo_count: image.sourcePhotoCount,
+          generation_attempts: image.generationAttempts,
+          visual_style: direction.style,
+          visual_direction: direction,
+        },
+        fidelity_passed: image.fidelity.result.passed,
         rejection_reason: null,
         display_order: index,
       });
@@ -84,7 +140,23 @@ export async function POST(request: Request, context: { params: Promise<{ produc
       text_assets: textAssets,
       suggested_keywords: hashtags.map((tag) => tag.replace(/^#/, "")),
       status: "pending_approval",
-      truth_record: { ...truth, generation: { created_at: createdAt, text_model: textModel, image_model: generated[0]?.model, fidelity_model: fidelity[0]?.model, fidelity_threshold: body.fidelityThreshold } },
+      truth_record: {
+        ...truth,
+        generation: {
+          created_at: createdAt,
+          text_model: textModel,
+          image_model: generated[0]?.model,
+          direction_model: directionModel,
+          fidelity_model: generated[0]?.fidelity.model,
+          fidelity_threshold: body.fidelityThreshold,
+          requested_visual_style: requestedStyle,
+          resolved_visual_style: direction.style,
+          visual_style_reason: direction.reason,
+          visual_direction: direction,
+          source_photo_count: originalPhotos.length,
+          generation_attempts: Object.fromEntries(generated.map((image) => [image.variant, image.generationAttempts])),
+        },
+      },
     }).eq("id", productId);
     if (productUpdateError) throw productUpdateError;
     if (previousGenerated?.length) {
@@ -92,10 +164,11 @@ export async function POST(request: Request, context: { params: Promise<{ produc
       await supabase.from(AAVA_TABLES.images).delete().in("id", previousGenerated.map((row) => row.id));
       if (oldPaths.length) await supabase.storage.from(AAVA_BUCKETS.generated).remove(oldPaths);
     }
-    await supabase.from(AAVA_TABLES.tasks).update({ status: "done", duration_ms: Date.now() - startedAt, result: { business_id: businessId, image_ids: storedImages.map((image) => image.id), text_assets: textAssets, completed_at: createdAt } }).eq("id", task.id);
+    await supabase.from(AAVA_TABLES.tasks).update({ status: "done", duration_ms: Date.now() - startedAt, result: { business_id: businessId, image_ids: storedImages.map((image) => image.id), text_assets: textAssets, requested_visual_style: requestedStyle, resolved_visual_style: direction.style, completed_at: createdAt } }).eq("id", task.id);
     return NextResponse.json({
       productId, analysisId: productId, analysisVersion: 1, listingVersionId: productId, listingVersion: 1, status: "pending",
-      models: { image: generated[0]?.model, fidelity: fidelity[0]?.model, text: textModel }, content,
+      models: { image: generated[0]?.model, fidelity: generated[0]?.fidelity.model, text: textModel, direction: directionModel },
+      visualDirection: { requestedStyle, ...direction },
       images: storedImages.map((image) => ({ id: image.id, type: image.image_type, imageUrl: image.url, reviewStatus: "pending", fidelity: { status: image.fidelity_passed ? "passed" : "flagged", flagged: !image.fidelity_passed, score: image.fidelity_score, report: image.fidelity_result } })),
       flaggedImageCount: storedImages.filter((image) => !image.fidelity_passed).length,
     }, { status: 201 });
