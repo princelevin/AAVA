@@ -43,6 +43,7 @@ export async function GET(request: Request, context: { params: Promise<{ product
     const targetCustomer = analysis?.target_customer && typeof analysis.target_customer === "object" ? analysis.target_customer.summary : null;
     const pricing = truth.pricing;
     const generation = asRecord(truth.generation);
+    const video = asRecord(generation.video);
     const task = taskResult.data;
     const taskPayload = asRecord(task?.result);
 
@@ -78,6 +79,18 @@ export async function GET(request: Request, context: { params: Promise<{ product
         altText: asRecord(textAssets.image_alt_texts)[image.image_type] ?? product.name, reviewStatus: reviewStatus("image", image.id),
         fidelity: { status: image.fidelity_passed ? "passed" : "flagged", flagged: !image.fidelity_passed, score: image.fidelity_score === null ? null : Number(image.fidelity_score), report: image.fidelity_result },
       })),
+      reel: Object.keys(video).length ? {
+        status: video.status,
+        progress: video.progress ?? 0,
+        videoUrl: video.video_url ?? null,
+        posterUrl: video.poster_url ?? null,
+        caption: video.caption ?? "",
+        hashtags: video.hashtags ?? [],
+        durationSeconds: video.duration_seconds ?? 8,
+        size: video.size ?? "720x1280",
+        model: video.model ?? null,
+        error: video.error ?? null,
+      } : { status: "none" },
       ingestionJob: task ? { id: task.id, status: taskStatus(task.status), attempts: 1, error_message: task.error, created_at: task.created_at, started_at: null, completed_at: task.status === "done" || task.status === "failed" ? taskPayload.completed_at ?? task.created_at : null } : null,
     });
   } catch (error) {

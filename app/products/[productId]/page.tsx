@@ -12,6 +12,7 @@ type ReviewChoice = "approved" | "rejected";
 type Positioning = "budget" | "mid" | "premium";
 type VisualStyle = "auto" | "vintage" | "modern" | "elegant" | "minimal" | "festive" | "editorial";
 type JobStatus = "queued" | "running" | "completed" | "failed";
+type ReelStatus = "none" | "queued" | "in_progress" | "ready" | "failed";
 
 const visualStyleOptions: Array<{ value: VisualStyle; label: string; detail: string }> = [
   { value: "auto", label: "Aava decides", detail: "Best fit for this piece" },
@@ -90,6 +91,7 @@ type WorkflowData = {
   listing: Listing | null;
   originals: MediaAsset[];
   generatedImages: MediaAsset[];
+  reel: { status: ReelStatus; progress?: number; videoUrl?: string | null; posterUrl?: string | null; caption?: string; hashtags?: string[]; durationSeconds?: number; size?: string; model?: string | null; error?: string | null };
   ingestionJob: { id: string; status: JobStatus; attempts: number; error_message?: string | null } | null;
 };
 
@@ -120,6 +122,11 @@ function money(value?: number | null) {
 
 function titleCase(value: string) {
   return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function preparedShareCaption(reel?: WorkflowData["reel"]) {
+  if (!reel) return "";
+  return [reel.caption?.trim(), reel.hashtags?.join(" ")].filter(Boolean).join("\n\n");
 }
 
 function Brand() {
@@ -364,7 +371,7 @@ export default function ProductWorkflowPage() {
           message={message}
         />
       )}
-      {phase === "published" && <PublishedView title={workflow?.product.title ?? listing?.title ?? "Your product"} sku={publishedSku} />}
+      {phase === "published" && <PublishedView productId={productId} title={workflow?.product.title ?? listing?.title ?? "Your product"} sku={publishedSku} initialReel={workflow?.reel} />}
       {phase === "error" && <ErrorView error={error} productId={productId} />}
     </main>
   );
@@ -515,8 +522,108 @@ function ReviewView({ workflow, analysis, pricing, listing, originals, generated
   );
 }
 
-function PublishedView({ title, sku }: { title: string; sku: string }) {
-  return <section className="published-page"><div className="published-bloom"><span>✓</span><i /><i /><i /></div><p className="capture-kicker"><span /> PUBLISHED</p><h1>{title}<br /><em>is ready to be discovered.</em></h1><p>Aava saved your approved images, pricing and words to the storefront.</p>{sku && <span className="published-sku">SKU · {sku}</span>}<div><Link href="/">Back to products</Link><Link href="/products/new?new=1">Add another product →</Link></div></section>;
+function PublishedView({ productId, title, sku, initialReel }: { productId: string; title: string; sku: string; initialReel?: WorkflowData["reel"] }) {
+  const [reel, setReel] = useState<WorkflowData["reel"]>(initialReel ?? { status: "none" });
+  const [starting, setStarting] = useState(false);
+  const [reelError, setReelError] = useState("");
+  const [shareCaption, setShareCaption] = useState(() => preparedShareCaption(initialReel));
+  const [shareNotice, setShareNotice] = useState("");
+
+  useEffect(() => {
+    if (reel.status !== "queued" && reel.status !== "in_progress") return;
+    let active = true;
+    async function poll() {
+      try {
+        const response = await fetch(`/api/products/${productId}/video`, { cache: "no-store" });
+        const text = await response.text();
+        const result = text ? JSON.parse(text) as { reel?: WorkflowData["reel"]; error?: string } : {};
+        if (!response.ok || !result.reel) throw new Error(result.error ?? "Aava could not check the video yet.");
+        if (active) {
+          setReel(result.reel);
+          if (result.reel.videoUrl) setShareCaption(preparedShareCaption(result.reel));
+        }
+      } catch (caught) {
+        if (active) setReelError(caught instanceof Error ? caught.message : "Aava could not check the video yet.");
+      }
+    }
+    void poll();
+    const timer = window.setInterval(() => void poll(), 12_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [productId, reel.status]);
+
+  async function createReel() {
+    setStarting(true);
+    setReelError("");
+    setShareNotice("");
+    try {
+      const response = await fetch(`/api/products/${productId}/video`, { method: "POST" });
+      const text = await response.text();
+      const result = text ? JSON.parse(text) as { reel?: WorkflowData["reel"]; error?: string } : {};
+      if (!response.ok || !result.reel) throw new Error(result.error ?? "Aava could not start the Reel.");
+      setReel(result.reel);
+      if (result.reel.videoUrl) setShareCaption(preparedShareCaption(result.reel));
+    } catch (caught) {
+      setReelError(caught instanceof Error ? caught.message : "Aava could not start the Reel.");
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  async function fallbackShare(platform: "whatsapp" | "instagram", videoUrl: string) {
+    try { await navigator.clipboard.writeText(shareCaption); } catch { /* Browsers may block clipboard access. */ }
+    const download = document.createElement("a");
+    download.href = videoUrl;
+    download.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "aava-product"}-reel.mp4`;
+    document.body.appendChild(download);
+    download.click();
+    download.remove();
+    if (platform === "whatsapp") window.open(`https://wa.me/?text=${encodeURIComponent(shareCaption)}`, "_blank", "noopener,noreferrer");
+    else window.open("https://www.instagram.com/", "_blank", "noopener,noreferrer");
+    setShareNotice(`The video was downloaded and the caption copied. Attach it in ${platform === "whatsapp" ? "WhatsApp" : "Instagram"} to finish sharing.`);
+  }
+
+  async function share(platform: "whatsapp" | "instagram") {
+    if (!reel.videoUrl) return;
+    setShareNotice("");
+    try {
+      const response = await fetch(reel.videoUrl);
+      if (!response.ok) throw new Error("Video download failed");
+      const file = new File([await response.blob()], `${title.slice(0, 40) || "Aava product"}.mp4`, { type: "video/mp4" });
+      const shareData = { title, text: shareCaption, files: [file] };
+      if (navigator.share && (!navigator.canShare || navigator.canShare(shareData))) {
+        await navigator.share(shareData);
+        setShareNotice(`Choose ${platform === "whatsapp" ? "WhatsApp" : "Instagram"} in the share sheet to finish posting.`);
+        return;
+      }
+    } catch (caught) {
+      if (caught instanceof DOMException && caught.name === "AbortError") return;
+    }
+    await fallbackShare(platform, reel.videoUrl);
+  }
+
+  const rendering = reel.status === "queued" || reel.status === "in_progress";
+  return (
+    <section className="published-page">
+      <div className="published-bloom"><span>✓</span><i /><i /><i /></div>
+      <p className="capture-kicker"><span /> PUBLISHED</p>
+      <h1>{title}<br /><em>is ready to be discovered.</em></h1>
+      <p>Aava saved your approved images, pricing and words to the storefront.</p>
+      {sku && <span className="published-sku">SKU · {sku}</span>}
+      <div className="published-links"><Link href="/">Back to products</Link><Link href="/products/new?new=1">Add another product →</Link></div>
+
+      <section className="reel-studio">
+        <header><div><p className="capture-kicker"><span /> AAVA REEL STUDIO</p><h2>Turn this listing into<br /><em>a story in motion.</em></h2><p>One vertical 8-second product film, with subtle title and price overlays plus an original premium Indian-inspired soundtrack.</p></div><span className="reel-format"><b>9:16</b><small>REEL · STATUS</small></span></header>
+
+        {(reel.status === "none" || reel.status === "failed") && <div className="reel-empty"><div className="reel-phone-placeholder"><span>आ</span><i /><i /><i /></div><div><strong>{reel.status === "failed" ? "The first render needs another try." : "Your approved catalog image is ready to move."}</strong><p>Aava will keep the garment true, add restrained motion, embed the product name and price, and compose original background audio.</p><button onClick={createReel} disabled={starting}>{starting ? "PREPARING THE FIRST FRAME…" : reel.status === "failed" ? "TRY THE REEL AGAIN →" : "CREATE MY 8-SECOND REEL →"}</button>{reel.error && <small>{reel.error}</small>}</div></div>}
+
+        {rendering && <div className="reel-rendering"><div className="reel-render-preview">{reel.posterUrl ? <img src={reel.posterUrl} alt="Aava Reel opening frame" /> : <span>आ</span>}<i /></div><div><small>VIDEO GENERATION IN PROGRESS</small><h3>Aava is directing the motion.</h3><p>The garment, text, lighting and soundtrack are being rendered together. This can take a few minutes; you can safely return later.</p><div className="reel-progress"><span style={{ width: `${Math.max(6, reel.progress ?? 0)}%` }} /></div><b>{Math.round(reel.progress ?? 0)}%</b></div></div>}
+
+        {reel.status === "ready" && reel.videoUrl && <div className="reel-ready"><div className="reel-video-wrap"><video src={reel.videoUrl} poster={reel.posterUrl ?? undefined} controls playsInline loop preload="metadata" /><span>8 SEC · 9:16 · WITH AUDIO</span></div><div className="reel-share-panel"><small>READY TO SHARE</small><h3>Your Reel is ready, Manvitha.</h3><p>Edit the prepared caption if you like. Aava never posts automatically—you make the final tap.</p><label><span>CAPTION & HASHTAGS</span><textarea value={shareCaption} onChange={(event) => setShareCaption(event.target.value)} maxLength={2_200} /><small>{shareCaption.length.toLocaleString("en-IN")} / 2,200</small></label><div className="reel-share-buttons"><button className="whatsapp" onClick={() => void share("whatsapp")}><span>◉</span> SHARE TO WHATSAPP</button><button className="instagram" onClick={() => void share("instagram")}><span>◎</span> SHARE TO INSTAGRAM</button></div><a href={reel.videoUrl} download>↓ Download MP4</a>{shareNotice && <p className="share-notice">✓ {shareNotice}</p>}</div></div>}
+        {reelError && <p className="capture-error" role="alert"><span>!</span>{reelError}</p>}
+        <footer>Sharing opens your device&apos;s share sheet when supported. If an app cannot accept the video directly, Aava downloads it and copies the caption for you.</footer>
+      </section>
+    </section>
+  );
 }
 
 function ErrorView({ error, productId }: { error: string; productId: string }) {

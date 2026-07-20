@@ -120,3 +120,26 @@ test("creates professional listing images from the merchant's real product photo
   assert.match(source, /generationAttempts = 2/);
   assert.match(source, /This must not look like a filtered, sharpened or background-blurred phone photo/);
 });
+
+test("prepares an approval-gated vertical product Reel for merchant-controlled sharing", async () => {
+  const files = [
+    "../lib/openai.ts",
+    "../lib/openai/aava.ts",
+    "../app/api/products/[productId]/video/route.ts",
+    "../app/api/products/[productId]/workflow/route.ts",
+    "../app/products/[productId]/page.tsx",
+  ];
+  const source = (await Promise.all(files.map((file) => readFile(new URL(file, import.meta.url), "utf8")))).join("\n");
+  assert.match(source, /OPENAI_VIDEO_MODEL/);
+  assert.match(source, /videos\.create/);
+  assert.match(source, /videos\.retrieve/);
+  assert.match(source, /videos\.downloadContent/);
+  assert.match(source, /size: "720x1280"/);
+  assert.match(source, /seconds: "8"/);
+  assert.match(source, /merchant_decision !== "approved"/);
+  assert.match(source, /original, understated Indian-inspired instrumental underscore/);
+  assert.match(source, /navigator\.share/);
+  assert.match(source, /SHARE TO WHATSAPP/);
+  assert.match(source, /SHARE TO INSTAGRAM/);
+  assert.match(source, /Aava never posts automatically/);
+});
