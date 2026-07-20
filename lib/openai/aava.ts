@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { merchantLanguages, type MerchantLanguage } from "@/lib/language";
 import { getOpenAI, openAIModels } from "@/lib/openai";
 import {
   productAnalysisJsonSchema,
@@ -408,33 +409,35 @@ async function structuredResponse<T>(options: {
 
 export async function transcribeMerchantAudio(options: {
   audio: File;
-  language?: string;
+  language?: MerchantLanguage;
   contextPrompt?: string;
 }) {
+  const language = options.language ?? "en";
   const transcript = await getOpenAI().audio.transcriptions.create({
     file: options.audio,
     model: openAIModels.transcription,
     response_format: "json",
-    language: options.language,
-    prompt: options.contextPrompt ??
-      "The speaker is describing Indian fashion products such as sarees, kurtas, lehengas, dupattas, fabrics, embroidery, sizes, costs, margins and prices in rupees.",
+    language,
+    prompt: options.contextPrompt ?? merchantLanguages[language].transcriptionPrompt,
   });
 
-  return { text: transcript.text, model: openAIModels.transcription };
+  return { text: transcript.text, model: openAIModels.transcription, language };
 }
 
 export async function analyseProduct(options: {
   photos: ImageSource[];
   voiceNote?: File | string;
+  transcriptionLanguage?: MerchantLanguage;
   merchantContext?: string;
   context?: AavaRequestContext;
 }) {
   if (options.photos.length === 0) throw new Error("At least one product photo is required");
 
+  const transcriptionLanguage = options.transcriptionLanguage ?? "en";
   const transcript = typeof options.voiceNote === "string"
     ? options.voiceNote
     : options.voiceNote
-      ? (await transcribeMerchantAudio({ audio: options.voiceNote })).text
+      ? (await transcribeMerchantAudio({ audio: options.voiceNote, language: transcriptionLanguage })).text
       : "";
 
   const analysis = await structuredResponse({
@@ -448,6 +451,7 @@ export async function analyseProduct(options: {
     prompt: [
       "You are Aava, an expert commerce operator for small Indian fashion sellers.",
       "Study every product photo and use the merchant's words as supporting context.",
+      `The merchant selected ${merchantLanguages[transcriptionLanguage].label} (${transcriptionLanguage}) for this voice note. Understand English, Telugu, and natural code-switching directly. Preserve the source transcript exactly as supplied; never translate or romanize it. Return the structured catalog fields in English so the rest of the listing workflow remains consistent.`,
       "Describe only visible or merchant-confirmed facts. Never invent fabric composition, weave, artisan, region, certification, included pieces, or care requirements.",
       "Explain occasion fit and identify likely target customers using only shopping needs, life stage, wearing contexts and style preferences. Never infer caste, religion, health, income, or other sensitive traits.",
       "Use null when a nullable attribute cannot be verified, explain uncertainty through confidence scores, and write premium but factual Indian ecommerce copy.",

@@ -437,6 +437,10 @@ h1, h2, .shop-brand strong { font-family: Georgia, "Times New Roman", serif; }
 .capture-step { display: grid; place-items: center; width: 31px; height: 31px; border: 1px solid rgba(215,182,109,.4); border-radius: 50%; color: #d7b66d; font: 700 9px ui-sans-serif, sans-serif; }
 .capture-section-head h2 { margin: 0 0 5px; font: 500 18px ui-sans-serif, sans-serif; letter-spacing: -.01em; }
 .capture-section-head p { margin: 0; color: #827d92; font-size: 10px; }
+.voice-language-toggle { display: flex; gap: 2px; padding: 3px; border: 1px solid #313149; border-radius: 8px; background: #090a1b; }
+.voice-language-toggle button { min-height: 26px; padding: 0 9px; border: 0; border-radius: 5px; background: transparent; color: #777286; font-size: 8px; font-weight: 800; cursor: pointer; }
+.voice-language-toggle button.active { background: rgba(215,182,109,.15); color: #e3c87f; }
+.voice-language-toggle button:disabled { cursor: not-allowed; opacity: .58; }
 .photo-count { padding-top: 6px; color: #777287; font: 700 9px ui-monospace, monospace; }
 .studio-viewfinder { position: relative; display: grid; place-items: center; min-height: 500px; overflow: hidden; border: 1px dashed #45415a; border-radius: 15px; background: radial-gradient(circle at center, rgba(36,34,62,.62), transparent 42%), repeating-linear-gradient(90deg, transparent 0, transparent calc(33.333% - 1px), rgba(255,255,255,.025) calc(33.333% - 1px), rgba(255,255,255,.025) 33.333%), repeating-linear-gradient(0deg, transparent 0, transparent calc(33.333% - 1px), rgba(255,255,255,.025) calc(33.333% - 1px), rgba(255,255,255,.025) 33.333%), #090a1b; transition: border-color .2s, background .2s; }
 .studio-viewfinder.dragging { border-color: #d7b66d; background-color: #121128; }
@@ -573,6 +577,8 @@ h1, h2, .shop-brand strong { font-family: Georgia, "Times New Roman", serif; }
   .capture-intro > p:last-child { font-size: 11px; }
   .capture-workspace { width: calc(100% - 24px); border-radius: 15px; }
   .capture-photos, .capture-story { padding: 20px 16px; }
+  .capture-section-head { grid-template-columns: 33px 1fr; }
+  .voice-language-toggle { grid-column: 2; justify-self: start; margin-top: 4px; }
   .studio-viewfinder { min-height: 420px; }
   .viewfinder-actions { flex-direction: column; width: calc(100% - 70px); bottom: 37px; }
   .viewfinder-actions button { width: 100%; }

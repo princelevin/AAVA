@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ProductAnalysis } from "@/lib/ai/product";
+import type { MerchantLanguage } from "@/lib/language";
 import type { CompleteListingContent, PricingOptions } from "@/lib/openai/aava";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -34,6 +35,7 @@ export type AavaTruthRecord = {
   analysis_completed_at?: string;
   transcript?: string;
   seller_context?: string;
+  source_language?: MerchantLanguage;
   pricing?: AavaPricingRecord;
   generation?: Record<string, unknown>;
   error?: string | null;
@@ -93,5 +95,11 @@ export function mimeTypeFromPath(path: string): "image/jpeg" | "image/png" | "im
 }
 
 export function safeTaskError(error: unknown) {
+  if (error && typeof error === "object") {
+    const details = error as { status?: number; code?: string; type?: string };
+    if (details.status === 429 || details.code === "insufficient_quota" || details.type === "insufficient_quota") {
+      return "OpenAI quota is exhausted. Add billing or credits to the configured OpenAI project, then retry.";
+    }
+  }
   return error instanceof Error ? error.message.slice(0, 1_000) : "Unknown Aava task error";
 }

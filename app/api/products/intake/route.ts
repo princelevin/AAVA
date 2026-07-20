@@ -1,4 +1,5 @@
 import { after, NextResponse } from "next/server";
+import { isMerchantLanguage } from "@/lib/language";
 import { runProductAnalysisJob, type ProductAnalysisJob } from "@/lib/products/analyse-product-job";
 import { AAVA_BUCKETS, AAVA_TABLES, asRecord, businessIdFromRequest, publicObjectUrl, requireAavaAdmin } from "@/lib/supabase/aava";
 
@@ -60,6 +61,8 @@ export async function POST(request: Request) {
     const photos = formData.getAll("photos").filter((value): value is File => value instanceof File);
     const voiceNote = formData.get("voiceNote");
     const sellerContext = String(formData.get("sellerContext") ?? "").trim().slice(0, 4_000);
+    const language = String(formData.get("language") ?? "en");
+    if (!isMerchantLanguage(language)) return apiError("Choose English or Telugu for this product note.", 400);
     if (photos.length === 0 || photos.length > MAX_PHOTOS) return apiError(`Upload between 1 and ${MAX_PHOTOS} product photos.`, 400);
     const hasVoiceNote = voiceNote instanceof File && voiceNote.size > 0;
     if (!hasVoiceNote && !sellerContext) return apiError("Add a voice note or editable transcript.", 400);
@@ -77,7 +80,7 @@ export async function POST(request: Request) {
       cost_price: 0,
       status: "draft",
       merchant_note: sellerContext || null,
-      truth_record: { analysis_status: "processing", seller_context: sellerContext, idempotency_key: idempotencyKey },
+      truth_record: { analysis_status: "processing", seller_context: sellerContext, source_language: language, idempotency_key: idempotencyKey },
       text_assets: {},
     }).select("id, status").single();
     if (productError) throw productError;
@@ -105,7 +108,7 @@ export async function POST(request: Request) {
       voiceFile = { path, mimeType: voiceNote.type };
     }
 
-    const taskResult = { idempotency_key: idempotencyKey, business_id: businessId, photo_paths: photoFiles, audio_path: voiceFile?.path ?? null, audio_mime_type: voiceFile?.mimeType ?? null, seller_context: sellerContext || null };
+    const taskResult = { idempotency_key: idempotencyKey, business_id: businessId, photo_paths: photoFiles, audio_path: voiceFile?.path ?? null, audio_mime_type: voiceFile?.mimeType ?? null, language, seller_context: sellerContext || null };
     const { data: task, error: taskError } = await supabase.from(AAVA_TABLES.tasks).insert({
       product_id: product.id,
       task_type: "product_analysis",
@@ -117,7 +120,7 @@ export async function POST(request: Request) {
     const { error: statusError } = await supabase.from(AAVA_TABLES.products).update({ status: "analyzing" }).eq("id", product.id);
     if (statusError) throw statusError;
 
-    after(() => runProductAnalysisJob({ jobId: task.id, productId: product.id, businessId, photoFiles, voiceFile, sellerContext: sellerContext || undefined, idempotencyKey }));
+    after(() => runProductAnalysisJob({ jobId: task.id, productId: product.id, businessId, photoFiles, voiceFile, language, sellerContext: sellerContext || undefined, idempotencyKey }));
     return NextResponse.json({ productId: product.id, productStatus: product.status, analysisJobId: task.id, analysisStatus: apiTaskStatus(task.status), idempotencyKey }, { status: 202 });
   } catch (error) {
     console.error("Aava product intake failed", { productId, error });

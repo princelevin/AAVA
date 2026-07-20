@@ -40,6 +40,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
     const { analysis, model } = await analyseProduct({
       photos,
       voiceNote: truth.transcript || product.merchant_note || undefined,
+      transcriptionLanguage: truth.source_language ?? "en",
       merchantContext: truth.seller_context || product.merchant_note || undefined,
       context: { safetyIdentifier: `aava-${businessId}` },
     });

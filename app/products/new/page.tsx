@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
 import { clearCaptureDraft, readCaptureDraft, saveCaptureDraft } from "@/lib/client/capture-draft";
+import { merchantLanguages, type MerchantLanguage } from "@/lib/language";
 
 const MAX_PHOTOS = 6;
 const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
@@ -77,6 +78,7 @@ export default function CaptureProductPage() {
   const [voiceUrl, setVoiceUrl] = useState("");
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
+  const [voiceLanguage, setVoiceLanguage] = useState<MerchantLanguage>("en");
   const [liveCaptionStatus, setLiveCaptionStatus] = useState<"idle" | "live" | "unavailable">("idle");
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -100,6 +102,7 @@ export default function CaptureProductPage() {
         setPreviews(draft.photos.map((file) => ({ file, url: URL.createObjectURL(file), id: crypto.randomUUID() })));
         setDescription(draft.description);
         setVoiceNote(draft.voiceNote);
+        setVoiceLanguage(draft.voiceLanguage ?? "en");
         setRecordingSeconds(draft.recordingSeconds);
         if (draft.voiceNote) setVoiceUrl(URL.createObjectURL(draft.voiceNote));
         idempotencyKey.current = draft.idempotencyKey;
@@ -124,13 +127,14 @@ export default function CaptureProductPage() {
         voiceNote,
         description,
         recordingSeconds,
+        voiceLanguage,
         idempotencyKey: idempotencyKey.current,
         productId: linkedProductId.current,
         analysisJobId: linkedJobId.current,
       }).catch(() => undefined);
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [description, draftReady, previews, recordingSeconds, voiceNote]);
+  }, [description, draftReady, previews, recordingSeconds, voiceLanguage, voiceNote]);
 
   useEffect(() => () => {
     recordingActiveRef.current = false;
@@ -196,7 +200,7 @@ export default function CaptureProductPage() {
     const recognition = new Recognition();
     recognition.continuous = true;
     recognition.interimResults = true;
-    recognition.lang = "en-IN";
+    recognition.lang = merchantLanguages[voiceLanguage].speechRecognitionCode;
     recognition.onresult = (event) => {
       const spoken = Array.from(event.results).map((result) => result[0]?.transcript ?? "").join(" ");
       setDescription(joinTranscript(transcriptBeforeRecordingRef.current, spoken));
@@ -224,6 +228,7 @@ export default function CaptureProductPage() {
     try {
       const formData = new FormData();
       formData.append("audio", file);
+      formData.append("language", voiceLanguage);
       const response = await fetch("/api/ai/transcribe", { method: "POST", body: formData });
       const result = await readApiResponse<TranscriptionResponse>(response);
       if (!response.ok || !result.text?.trim()) throw new Error(result.error ?? "Aava could not transcribe this recording.");
@@ -308,6 +313,7 @@ export default function CaptureProductPage() {
     setVoiceUrl("");
     setDescription("");
     setRecordingSeconds(0);
+    setVoiceLanguage("en");
     setTranscribing(false);
     setLiveCaptionStatus("idle");
     setRestored(false);
@@ -333,6 +339,7 @@ export default function CaptureProductPage() {
     previews.forEach(({ file }) => formData.append("photos", file));
     if (voiceNote) formData.append("voiceNote", voiceNote);
     if (description.trim()) formData.append("sellerContext", description.trim());
+    formData.append("language", voiceLanguage);
 
     try {
       await saveCaptureDraft({
@@ -340,6 +347,7 @@ export default function CaptureProductPage() {
         voiceNote,
         description,
         recordingSeconds,
+        voiceLanguage,
         idempotencyKey: idempotencyKey.current,
         productId: linkedProductId.current,
         analysisJobId: linkedJobId.current,
@@ -358,6 +366,7 @@ export default function CaptureProductPage() {
         voiceNote,
         description,
         recordingSeconds,
+        voiceLanguage,
         idempotencyKey: idempotencyKey.current,
         productId: result.productId,
         analysisJobId: result.analysisJobId,
@@ -451,13 +460,27 @@ export default function CaptureProductPage() {
           <div className="capture-section-head">
             <span className="capture-step">02</span>
             <div><h2 id="story-heading">Tell its story</h2><p>Voice or text—whichever feels natural.</p></div>
+            <div className="voice-language-toggle" role="group" aria-label="Voice language">
+              {(Object.keys(merchantLanguages) as MerchantLanguage[]).map((language) => (
+                <button
+                  type="button"
+                  className={voiceLanguage === language ? "active" : ""}
+                  aria-pressed={voiceLanguage === language}
+                  disabled={recording || transcribing || Boolean(voiceNote)}
+                  onClick={() => setVoiceLanguage(language)}
+                  key={language}
+                >
+                  {merchantLanguages[language].nativeLabel}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className={recording ? "voice-recorder is-recording" : "voice-recorder"}>
             <button className="record-or-stop" onClick={toggleRecording} disabled={transcribing} aria-label={recording ? "Stop recording" : "Record voice note"}><i /></button>
             <div className="voice-copy">
               <strong>{recording ? "Listening to you…" : transcribing ? "Turning voice into text…" : voiceNote ? "Voice note ready" : "Record a voice note"}</strong>
-              <small>{recording ? "Speak naturally, then tap the square" : transcribing ? "Aava is checking every word with Whisper" : voiceNote ? `${formatTime(recordingSeconds)} · Transcript ready to edit below` : "Speak in Hindi, English or your own mix"}</small>
+              <small>{recording ? `Speak naturally in ${merchantLanguages[voiceLanguage].label}, then tap the square` : transcribing ? `Whisper is transcribing in ${merchantLanguages[voiceLanguage].label}` : voiceNote ? `${formatTime(recordingSeconds)} · ${merchantLanguages[voiceLanguage].label} transcript ready to edit below` : voiceLanguage === "te" ? "తెలుగులో సహజంగా మాట్లాడండి" : "Speak naturally in English"}</small>
             </div>
             <div className="audio-wave" aria-hidden="true">{Array.from({ length: 16 }).map((_, index) => <i key={index} />)}</div>
             <span className="voice-time">{formatTime(recordingSeconds)}</span>
@@ -472,7 +495,7 @@ export default function CaptureProductPage() {
               onChange={(event) => setDescription(event.target.value.slice(0, 4_000))}
               rows={7}
               readOnly={recording || transcribing}
-              placeholder={recording ? "Start speaking—your words will appear here…" : "Record above or type here. For example: Banarasi silk saree, bought directly from the weaver. Includes blouse piece. Good for weddings and festivals…"}
+              placeholder={recording ? (voiceLanguage === "te" ? "మాట్లాడటం ప్రారంభించండి—మీ మాటలు ఇక్కడ కనిపిస్తాయి…" : "Start speaking—your words will appear here…") : voiceLanguage === "te" ? "ఉదాహరణ: ఇది కంచిపట్టు చీర. బ్లౌజ్ పీస్ ఉంది. పెళ్లిళ్లు మరియు పండుగలకు బాగుంటుంది…" : "Record above or type here. For example: Banarasi silk saree, bought directly from the weaver. Includes blouse piece. Good for weddings and festivals…"}
             />
             <small>{description.length} / 4,000</small>
           </label>

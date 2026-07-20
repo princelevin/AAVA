@@ -6,6 +6,7 @@ Aava is an autonomous commerce operator for small Indian fashion sellers. Mercha
 
 - Next.js 16, React 19, TypeScript, and Tailwind CSS 4
 - OpenAI for product vision, copy, pricing, image generation, fidelity checks, transcription, and natural-language search
+- English and Telugu voice capture, with Telugu transcripts preserved in Telugu script
 - Supabase Postgres and Storage
 - Vinext and Cloudflare Workers for Sites hosting
 

@@ -1,4 +1,5 @@
 import { analyseProduct, type BinaryImage } from "@/lib/openai/aava";
+import type { MerchantLanguage } from "@/lib/language";
 import { AAVA_BUCKETS, AAVA_TABLES, asRecord, asTruthRecord, requireAavaAdmin, safeTaskError } from "@/lib/supabase/aava";
 
 export type ProductAnalysisJob = {
@@ -7,6 +8,7 @@ export type ProductAnalysisJob = {
   businessId: string;
   photoFiles: Array<{ path: string; mimeType: BinaryImage["mimeType"] }>;
   voiceFile?: { path: string; mimeType: string };
+  language: MerchantLanguage;
   sellerContext?: string;
   idempotencyKey: string;
 };
@@ -27,6 +29,7 @@ export async function runProductAnalysisJob(job: ProductAnalysisJob) {
     photo_paths: job.photoFiles,
     audio_path: job.voiceFile?.path ?? null,
     audio_mime_type: job.voiceFile?.mimeType ?? null,
+    language: job.language,
     seller_context: job.sellerContext ?? null,
   };
   await supabase.from(AAVA_TABLES.tasks).update({ status: "running", error: null, result: inputResult }).eq("id", job.jobId);
@@ -48,6 +51,7 @@ export async function runProductAnalysisJob(job: ProductAnalysisJob) {
     const { analysis, transcript, model } = await analyseProduct({
       photos,
       voiceNote,
+      transcriptionLanguage: job.language,
       merchantContext: job.sellerContext,
       context: { safetyIdentifier: `aava-${job.businessId}` },
     });
@@ -88,6 +92,7 @@ export async function runProductAnalysisJob(job: ProductAnalysisJob) {
         analysis_status: "completed",
         analysis,
         transcript,
+        source_language: job.language,
         seller_context: job.sellerContext ?? "",
         analysis_model: model,
         analysis_completed_at: completedAt,

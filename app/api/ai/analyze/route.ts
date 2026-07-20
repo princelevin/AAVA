@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isMerchantLanguage } from "@/lib/language";
 import { analyseProduct } from "@/lib/openai/aava";
 
 export const runtime = "nodejs";
@@ -12,6 +13,11 @@ export async function POST(request: Request) {
     const images = formData.getAll("images").filter((value): value is File => value instanceof File);
     const voiceNote = String(formData.get("voiceNote") ?? "").slice(0, 4000);
     const sellerContext = String(formData.get("sellerContext") ?? "").slice(0, 2000);
+    const language = String(formData.get("language") ?? "en");
+
+    if (!isMerchantLanguage(language)) {
+      return NextResponse.json({ error: "Choose English or Telugu for this product note." }, { status: 400 });
+    }
 
     if (images.length === 0) {
       return NextResponse.json({ error: "Add at least one product photo." }, { status: 400 });
@@ -30,6 +36,7 @@ export async function POST(request: Request) {
     const result = await analyseProduct({
       photos: images,
       voiceNote,
+      transcriptionLanguage: language,
       merchantContext: sellerContext,
       context: { safetyIdentifier: request.headers.get("x-aava-safety-id") ?? "aava-anonymous" },
     });

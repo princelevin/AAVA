@@ -51,3 +51,20 @@ test("handles empty API responses without exposing a JSON parser error", async (
   assert.match(source, /empty server response/);
   assert.doesNotMatch(source, /response\.json\(\)/);
 });
+
+test("keeps Telugu voice notes in the transcription pipeline", async () => {
+  const files = [
+    "../lib/language.ts",
+    "../lib/openai/aava.ts",
+    "../app/api/ai/transcribe/route.ts",
+    "../app/api/products/intake/route.ts",
+    "../app/products/new/page.tsx",
+  ];
+  const source = (await Promise.all(files.map((file) => readFile(new URL(file, import.meta.url), "utf8")))).join("\n");
+  assert.match(source, /speechRecognitionCode: "te-IN"/);
+  assert.match(source, /formData\.append\("language", voiceLanguage\)/);
+  assert.match(source, /audio\.transcriptions\.create/);
+  assert.match(source, /language,/);
+  assert.match(source, /తెలుగు/);
+  assert.doesNotMatch(source, /audio\.translations\.create/);
+});

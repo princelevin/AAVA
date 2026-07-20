@@ -1,9 +1,12 @@
+import type { MerchantLanguage } from "@/lib/language";
+
 export type CaptureDraft = {
   id: "active";
   photos: File[];
   voiceNote: File | null;
   description: string;
   recordingSeconds: number;
+  voiceLanguage: MerchantLanguage;
   idempotencyKey: string;
   productId?: string;
   analysisJobId?: string | null;
