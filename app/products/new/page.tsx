@@ -3,8 +3,9 @@
 /* eslint-disable @next/next/no-img-element */
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
+import { clearCaptureDraft, readCaptureDraft, saveCaptureDraft } from "@/lib/client/capture-draft";
 
 const MAX_PHOTOS = 6;
 const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
@@ -19,12 +20,15 @@ function formatTime(seconds: number) {
 
 export default function CaptureProductPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const uploadRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const idempotencyKey = useRef(crypto.randomUUID());
+  const linkedProductId = useRef<string | undefined>(undefined);
+  const linkedJobId = useRef<string | null | undefined>(undefined);
   const [previews, setPreviews] = useState<Preview[]>([]);
   const [description, setDescription] = useState("");
   const [voiceNote, setVoiceNote] = useState<File | null>(null);
@@ -34,6 +38,55 @@ export default function CaptureProductPage() {
   const [dragging, setDragging] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [draftReady, setDraftReady] = useState(false);
+  const [restored, setRestored] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function restoreDraft() {
+      try {
+        if (searchParams.get("new") === "1") {
+          await clearCaptureDraft();
+          return;
+        }
+        const draft = await readCaptureDraft();
+        if (!active || !draft || (!draft.photos.length && !draft.voiceNote && !draft.description)) return;
+        const requestedProduct = searchParams.get("restore");
+        if (requestedProduct && draft.productId && requestedProduct !== draft.productId) return;
+        setPreviews(draft.photos.map((file) => ({ file, url: URL.createObjectURL(file), id: crypto.randomUUID() })));
+        setDescription(draft.description);
+        setVoiceNote(draft.voiceNote);
+        setRecordingSeconds(draft.recordingSeconds);
+        if (draft.voiceNote) setVoiceUrl(URL.createObjectURL(draft.voiceNote));
+        idempotencyKey.current = draft.idempotencyKey;
+        linkedProductId.current = draft.productId;
+        linkedJobId.current = draft.analysisJobId;
+        setRestored(true);
+      } catch {
+        // Capture restoration is best-effort; the live upload remains authoritative.
+      } finally {
+        if (active) setDraftReady(true);
+      }
+    }
+    void restoreDraft();
+    return () => { active = false; };
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!draftReady || (!previews.length && !voiceNote && !description.trim())) return;
+    const timer = window.setTimeout(() => {
+      void saveCaptureDraft({
+        photos: previews.map((preview) => preview.file),
+        voiceNote,
+        description,
+        recordingSeconds,
+        idempotencyKey: idempotencyKey.current,
+        productId: linkedProductId.current,
+        analysisJobId: linkedJobId.current,
+      }).catch(() => undefined);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [description, draftReady, previews, recordingSeconds, voiceNote]);
 
   useEffect(() => () => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -131,6 +184,22 @@ export default function CaptureProductPage() {
     setRecordingSeconds(0);
   }
 
+  async function startFresh() {
+    previews.forEach((preview) => URL.revokeObjectURL(preview.url));
+    if (voiceUrl) URL.revokeObjectURL(voiceUrl);
+    await clearCaptureDraft().catch(() => undefined);
+    setPreviews([]);
+    setVoiceNote(null);
+    setVoiceUrl("");
+    setDescription("");
+    setRecordingSeconds(0);
+    setRestored(false);
+    setError("");
+    idempotencyKey.current = crypto.randomUUID();
+    linkedProductId.current = undefined;
+    linkedJobId.current = undefined;
+  }
+
   async function submitProduct() {
     if (!previews.length) {
       setError("Add at least one clear product photo.");
@@ -149,6 +218,15 @@ export default function CaptureProductPage() {
     if (description.trim()) formData.append("sellerContext", description.trim());
 
     try {
+      await saveCaptureDraft({
+        photos: previews.map((preview) => preview.file),
+        voiceNote,
+        description,
+        recordingSeconds,
+        idempotencyKey: idempotencyKey.current,
+        productId: linkedProductId.current,
+        analysisJobId: linkedJobId.current,
+      }).catch(() => undefined);
       const response = await fetch("/api/products/intake", {
         method: "POST",
         headers: { "Idempotency-Key": idempotencyKey.current },
@@ -156,6 +234,17 @@ export default function CaptureProductPage() {
       });
       const result = await response.json() as IntakeResponse;
       if (!response.ok || !result.productId) throw new Error(result.error ?? "Aava could not create this product.");
+      linkedProductId.current = result.productId;
+      linkedJobId.current = result.analysisJobId;
+      await saveCaptureDraft({
+        photos: previews.map((preview) => preview.file),
+        voiceNote,
+        description,
+        recordingSeconds,
+        idempotencyKey: idempotencyKey.current,
+        productId: result.productId,
+        analysisJobId: result.analysisJobId,
+      }).catch(() => undefined);
       const query = result.analysisJobId ? `?jobId=${encodeURIComponent(result.analysisJobId)}` : "";
       router.push(`/products/${result.productId}${query}`);
     } catch (submitError) {
@@ -179,6 +268,8 @@ export default function CaptureProductPage() {
         <h1>Show Aava what<br />you&apos;re selling.</h1>
         <p>Use natural phone photos. Aava will study the garment, listen to your story, and build the listing.</p>
       </section>
+
+      {restored && <div className="capture-restored" role="status"><span>↺</span><div><strong>Your capture was restored</strong><small>Photos, voice note and typed details are still here.</small></div><button onClick={startFresh}>Start fresh</button></div>}
 
       <div className="capture-workspace">
         <section className="capture-photos" aria-labelledby="photo-heading">

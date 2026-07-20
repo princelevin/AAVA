@@ -12,7 +12,7 @@ function apiError(message: string, status: number) {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ productId: string }> },
 ) {
   try {
@@ -33,7 +33,13 @@ export async function GET(
     if (productError) throw productError;
     if (!product) return apiError("Product not found.", 404);
 
-    const [analysisResult, pricingResult, listingResult, mediaResult] = await Promise.all([
+    const requestedJobId = new URL(request.url).searchParams.get("jobId");
+    let jobQuery = admin.from("product_ingestion_jobs")
+      .select("id, status, attempts, error_message, created_at, started_at, completed_at")
+      .eq("product_id", productId);
+    if (requestedJobId) jobQuery = jobQuery.eq("id", requestedJobId);
+
+    const [analysisResult, pricingResult, listingResult, mediaResult, jobResult] = await Promise.all([
       admin.from("product_ai_analyses")
         .select("id, status, review_status, raw_response, category, fabric, primary_color, colors, occasions, styles, target_customer, selling_points, confidence_scores, source_voice_transcript, seller_context")
         .eq("product_id", productId)
@@ -53,11 +59,13 @@ export async function GET(
         .select("id, origin, kind, storage_bucket, storage_path, alt_text, sort_order, review_status, fidelity_status, fidelity_score, fidelity_report")
         .eq("product_id", productId)
         .order("sort_order", { ascending: true }),
+      jobQuery.order("created_at", { ascending: false }).limit(1).maybeSingle(),
     ]);
     if (analysisResult.error) throw analysisResult.error;
     if (pricingResult.error) throw pricingResult.error;
     if (listingResult.error) throw listingResult.error;
     if (mediaResult.error) throw mediaResult.error;
+    if (jobResult.error) throw jobResult.error;
 
     const media = await Promise.all((mediaResult.data ?? []).map(async (item) => {
       const { data, error } = await admin.storage.from(item.storage_bucket).createSignedUrl(item.storage_path, 60 * 60);
@@ -85,6 +93,7 @@ export async function GET(
       listing: listingResult.data,
       originals: media.filter((item) => item.origin === "merchant_upload"),
       generatedImages: media.filter((item) => item.origin === "ai_generated"),
+      ingestionJob: jobResult.data,
     });
   } catch (error) {
     console.error("Aava product workflow lookup failed", error);

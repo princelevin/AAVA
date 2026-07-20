@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { clearCaptureDraftForProduct } from "@/lib/client/capture-draft";
 
 type Phase = "processing" | "questions" | "generating" | "review" | "published" | "error";
 type ReviewChoice = "approved" | "rejected";
@@ -78,20 +79,7 @@ type WorkflowData = {
   listing: Listing | null;
   originals: MediaAsset[];
   generatedImages: MediaAsset[];
-};
-
-type AssetGenerationResponse = {
-  analysisId: string;
-  listingVersionId: string;
-  content: {
-    title: string;
-    short_description: string;
-    long_description: string;
-    highlights: string[];
-    instagram_captions: Array<{ angle: string; caption: string; hashtags: string[] }>;
-  };
-  images: MediaAsset[];
-  error?: string;
+  ingestionJob: { id: string; status: JobStatus; attempts: number; error_message?: string | null } | null;
 };
 
 type PricingResponse = {
@@ -103,6 +91,17 @@ type PricingResponse = {
   confidence: number;
   error?: string;
 };
+
+function persistedDecisions(workflow: WorkflowData) {
+  const decisions: Record<string, ReviewChoice> = {};
+  if (workflow.analysis?.review_status === "approved" || workflow.analysis?.review_status === "rejected") decisions[`analysis:${workflow.analysis.id}`] = workflow.analysis.review_status;
+  if (workflow.pricing?.review_status === "approved" || workflow.pricing?.review_status === "rejected") decisions[`pricing:${workflow.pricing.id}`] = workflow.pricing.review_status;
+  if (workflow.listing?.review_status === "approved" || workflow.listing?.review_status === "rejected") decisions[`listing:${workflow.listing.id}`] = workflow.listing.review_status;
+  for (const image of workflow.generatedImages) {
+    if (image.reviewStatus === "approved" || image.reviewStatus === "rejected") decisions[`image:${image.id}`] = image.reviewStatus;
+  }
+  return decisions;
+}
 
 function money(value?: number | null) {
   return typeof value === "number" ? `₹${Math.round(value).toLocaleString("en-IN")}` : "—";
@@ -128,8 +127,6 @@ export default function ProductWorkflowPage() {
   const [positioning, setPositioning] = useState<Positioning>("mid");
   const [costPrice, setCostPrice] = useState("");
   const [deliveryIncluded, setDeliveryIncluded] = useState<"yes" | "no">("yes");
-  const [pricingResult, setPricingResult] = useState<PricingResponse | null>(null);
-  const [assetResult, setAssetResult] = useState<AssetGenerationResponse | null>(null);
   const [selectedOriginal, setSelectedOriginal] = useState(0);
   const [selectedGenerated, setSelectedGenerated] = useState(0);
   const [copyTab, setCopyTab] = useState<"listing" | "instagram">("listing");
@@ -142,16 +139,24 @@ export default function ProductWorkflowPage() {
   const [publishedSku, setPublishedSku] = useState("");
 
   async function loadWorkflow(setNextPhase = true) {
-    const response = await fetch(`/api/products/${productId}/workflow`, { cache: "no-store" });
+    const statusQuery = jobId ? `?jobId=${encodeURIComponent(jobId)}` : "";
+    const response = await fetch(`/api/products/${productId}/workflow${statusQuery}`, { cache: "no-store" });
     const result = await response.json() as WorkflowData & { error?: string };
     if (!response.ok || !result.product) throw new Error(result.error ?? "Aava could not load this workflow.");
     setWorkflow(result);
+    setDecisions((current) => ({ ...persistedDecisions(result), ...current }));
     if (setNextPhase) {
+      if (result.ingestionJob?.status === "failed" || result.analysis?.status === "failed") {
+        throw new Error(result.ingestionJob?.error_message ?? "Product analysis needs another try.");
+      }
       if (result.product.status === "published") {
         setPublishedSku(result.product.sku ?? "");
         setPhase("published");
-      } else if (result.generatedImages.length > 0 && result.listing) {
+        void clearCaptureDraftForProduct(productId);
+      } else if (result.generatedImages.length > 0 && result.listing && result.pricing && result.analysis) {
         setPhase("review");
+      } else if (result.generatedImages.length > 0 || result.listing) {
+        throw new Error("The generated asset set is incomplete. Please retry generation from this workflow.");
       } else if (result.analysis?.status === "completed") {
         setPhase("questions");
       }
@@ -165,25 +170,19 @@ export default function ProductWorkflowPage() {
 
     async function begin() {
       try {
-        const initial = await loadWorkflow(!jobId);
-        if (!active || !jobId || initial.product.status === "published" || initial.generatedImages.length > 0) return;
+        const initial = await loadWorkflow(true);
+        if (!active || initial.product.status === "published" || initial.generatedImages.length > 0 || initial.analysis?.status === "completed") return;
 
-        async function poll() {
-          const response = await fetch(`/api/products/intake?jobId=${encodeURIComponent(jobId!)}`, { cache: "no-store" });
-          const result = await response.json() as { job?: { status: JobStatus; error_message?: string | null }; error?: string };
-          if (!active) return;
-          if (!response.ok || !result.job) throw new Error(result.error ?? "Aava lost the processing status.");
-          if (result.job.status === "failed") throw new Error(result.job.error_message ?? "Product analysis needs another try.");
-          if (result.job.status === "completed") {
-            setProcessStep(3);
-            setMessage("The product profile is ready. Aava has two quick questions.");
-            if (interval) window.clearInterval(interval);
-            await loadWorkflow(true);
-          }
-        }
-
-        await poll();
-        interval = window.setInterval(() => { void poll().catch(handleFatalError); }, 2_500);
+        interval = window.setInterval(() => {
+          void loadWorkflow(true).then((result) => {
+            if (!active) return;
+            if (result.analysis?.status === "completed") {
+              setProcessStep(3);
+              setMessage("The product profile is ready. Aava has two quick questions.");
+              if (interval) window.clearInterval(interval);
+            }
+          }).catch(handleFatalError);
+        }, 2_500);
       } catch (loadError) {
         handleFatalError(loadError);
       }
@@ -230,7 +229,6 @@ export default function ProductWorkflowPage() {
       });
       const pricing = await pricingResponse.json() as PricingResponse;
       if (!pricingResponse.ok || !pricing.pricingVersionId) throw new Error(pricing.error ?? "Aava could not prepare pricing.");
-      setPricingResult(pricing);
       setGenerationStep(1);
 
       const generationResponse = await fetch(`/api/products/${productId}/generate-assets`, {
@@ -238,11 +236,13 @@ export default function ProductWorkflowPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ language: "en-IN", tone: positioning === "premium" ? "luxurious, editorial and specific" : positioning === "budget" ? "friendly, practical and value-led" : "warm, polished and specific", quality: "hd", fidelityThreshold: 0.82 }),
       });
-      const assets = await generationResponse.json() as AssetGenerationResponse;
+      const assets = await generationResponse.json() as { listingVersionId?: string; error?: string };
       if (!generationResponse.ok || !assets.listingVersionId) throw new Error(assets.error ?? "Aava could not create the asset set.");
-      setAssetResult(assets);
       setGenerationStep(5);
-      await loadWorkflow(false);
+      const refreshed = await loadWorkflow(false);
+      if (!refreshed.listing || !refreshed.pricing || refreshed.generatedImages.length === 0) {
+        throw new Error("Aava saved the generation, but the review assets are not ready yet. Please retry.");
+      }
       setPhase("review");
     } catch (generationError) {
       setError(generationError instanceof Error ? generationError.message : "Aava could not finish this asset set.");
@@ -251,25 +251,9 @@ export default function ProductWorkflowPage() {
   }
 
   const originals = workflow?.originals ?? [];
-  const generatedImages = assetResult?.images ?? workflow?.generatedImages ?? [];
-  const listing: Listing | null = assetResult ? {
-    id: assetResult.listingVersionId,
-    title: assetResult.content.title,
-    short_description: assetResult.content.short_description,
-    description: assetResult.content.long_description,
-    instagram_captions: assetResult.content.instagram_captions,
-    generation_metadata: { highlights: assetResult.content.highlights },
-  } : workflow?.listing ?? null;
-  const pricing: Pricing | null = pricingResult ? {
-    id: pricingResult.pricingVersionId,
-    currency: pricingResult.currency,
-    recommended_price: pricingResult.options.find((option) => option.strategy === pricingResult.recommended_strategy)?.price,
-    suggested_min: Math.min(...pricingResult.options.map((option) => option.price)),
-    suggested_max: Math.max(...pricingResult.options.map((option) => option.price)),
-    rationale: pricingResult.positioning_rationale,
-    confidence: pricingResult.confidence,
-    market_inputs: { options: pricingResult.options, recommended_strategy: pricingResult.recommended_strategy },
-  } : workflow?.pricing ?? null;
+  const generatedImages = workflow?.generatedImages ?? [];
+  const listing: Listing | null = workflow?.listing ?? null;
+  const pricing: Pricing | null = workflow?.pricing ?? null;
   const analysis = workflow?.analysis ?? null;
 
   const reviewTargets = [
@@ -311,10 +295,14 @@ export default function ProductWorkflowPage() {
       });
       const result = await response.json() as { published?: boolean; sku?: string; error?: string };
       if (!response.ok) throw new Error(result.error ?? "Aava could not save your review.");
+      reviewRequestId.current = crypto.randomUUID();
       if (result.published) {
         setPublishedSku(result.sku ?? sku);
+        await clearCaptureDraftForProduct(productId).catch(() => undefined);
+        await loadWorkflow(false).catch(() => undefined);
         setPhase("published");
       } else {
+        await loadWorkflow(false);
         setMessage("Your feedback is saved. Aava will use it for the next generation.");
         setPublishing(false);
       }
@@ -328,8 +316,8 @@ export default function ProductWorkflowPage() {
     <main className="ai-workflow-shell">
       <header className="ai-workflow-header">
         <Brand />
-        <div className="workflow-breadcrumb"><Link href="/">Products</Link><span>/</span><strong>{workflow?.product.title || "New product"}</strong></div>
-        <div className="workflow-live"><i /> AI WORKFLOW</div>
+        <div className="workflow-breadcrumb"><Link className="workflow-back-link" href={`/products/new?restore=${encodeURIComponent(productId)}`}>← Back to capture</Link><span>/</span><strong>{workflow?.product.title || "New product"}</strong></div>
+        <div className="workflow-live"><i /> {workflow?.ingestionJob?.status === "running" ? "ANALYSING LIVE" : "AI WORKFLOW"}</div>
       </header>
 
       {phase === "processing" && <ProcessingView step={processStep} originals={originals} message={message} />}
@@ -365,7 +353,7 @@ export default function ProductWorkflowPage() {
         />
       )}
       {phase === "published" && <PublishedView title={workflow?.product.title ?? listing?.title ?? "Your product"} sku={publishedSku} />}
-      {phase === "error" && <ErrorView error={error} />}
+      {phase === "error" && <ErrorView error={error} productId={productId} />}
     </main>
   );
 }
@@ -465,9 +453,12 @@ function ReviewView({ workflow, analysis, pricing, listing, originals, generated
   const profileTarget = `analysis:${analysis.id}`;
   const pricingTarget = `pricing:${pricing.id}`;
   const listingTarget = `listing:${listing.id}`;
+  const confidence = analysis.confidence_scores?.overall ?? workflow?.product.ai_confidence;
+  const rawDescription = typeof analysis.raw_response?.description === "string" ? analysis.raw_response.description : null;
+  const analysisRead = analysis.selling_points?.length ? analysis.selling_points.join(" · ") : rawDescription || analysis.seller_context || analysis.source_voice_transcript || "Aava did not return an additional product summary.";
   return (
     <section className="review-page">
-      <div className="review-title-row"><div><p className="capture-kicker"><span /> READY FOR YOUR EYES</p><h1>Aava made the first draft.<br /><em>You make the final call.</em></h1><p>Compare every generated asset with your original, then approve what feels true.</p></div><div className="review-summary"><span>✦</span><div><small>AI CONFIDENCE</small><strong>{Math.round((analysis.confidence_scores?.overall ?? workflow?.product.ai_confidence ?? .9) * 100)}%</strong></div></div></div>
+      <div className="review-title-row"><div><p className="capture-kicker"><span /> READY FOR YOUR EYES</p><h1>Aava made the first draft.<br /><em>You make the final call.</em></h1><p>Compare every generated asset with your original, then approve what feels true.</p></div><div className="review-summary"><span>✦</span><div><small>AI CONFIDENCE</small><strong>{typeof confidence === "number" ? `${Math.round(confidence * 100)}%` : "—"}</strong></div></div></div>
 
       <div className="review-section-title"><div><span>01</span><div><h2>Visual direction</h2><p>Original photos stay on the left. Aava&apos;s catalog-ready versions are on the right.</p></div></div><button onClick={approveEverything}>✓ Approve everything</button></div>
       <div className="comparison-grid">
@@ -477,7 +468,7 @@ function ReviewView({ workflow, analysis, pricing, listing, originals, generated
       </div>
 
       <div className="review-section-title"><div><span>02</span><div><h2>Product understanding</h2><p>Check that Aava understood the garment before approving the listing.</p></div></div><DecisionButtons target={profileTarget} decisions={decisions} choose={choose} /></div>
-      <div className="profile-review-card"><div className="profile-tags"><span><small>FABRIC</small><strong>{analysis.fabric || workflow?.product.fabric || "Not specified"}</strong></span><span><small>COLOUR</small><strong>{analysis.primary_color || workflow?.product.color || "Not specified"}</strong></span><span><small>CATEGORY</small><strong>{titleCase(analysis.category || workflow?.product.category || "Indian wear")}</strong></span><span><small>BEST FOR</small><strong>{analysis.occasions?.slice(0, 2).join(" · ") || "Versatile occasions"}</strong></span></div><div className="profile-story"><small>AAVA&apos;S READ</small><p>{analysis.selling_points?.join(" · ") || analysis.target_customer || "A thoughtfully detailed Indian fashion piece with versatile styling potential."}</p></div></div>
+      <div className="profile-review-card"><div className="profile-tags"><span><small>FABRIC</small><strong>{analysis.fabric || workflow?.product.fabric || "Not detected"}</strong></span><span><small>COLOUR</small><strong>{analysis.primary_color || workflow?.product.color || "Not detected"}</strong></span><span><small>CATEGORY</small><strong>{analysis.category || workflow?.product.category ? titleCase(analysis.category || workflow?.product.category || "") : "Not detected"}</strong></span><span><small>BEST FOR</small><strong>{analysis.occasions?.slice(0, 2).join(" · ") || "Not detected"}</strong></span></div><div className="profile-story"><small>AAVA&apos;S READ</small><p>{analysisRead}</p></div></div>
       {decisions[profileTarget] === "rejected" && <textarea className="reject-feedback wide" value={feedback[profileTarget] ?? ""} onChange={(event) => setFeedback((current) => ({ ...current, [profileTarget]: event.target.value }))} placeholder="What did Aava misunderstand?" />}
 
       <div className="review-two-column">
@@ -502,9 +493,9 @@ function ReviewView({ workflow, analysis, pricing, listing, originals, generated
 }
 
 function PublishedView({ title, sku }: { title: string; sku: string }) {
-  return <section className="published-page"><div className="published-bloom"><span>✓</span><i /><i /><i /></div><p className="capture-kicker"><span /> PUBLISHED</p><h1>{title}<br /><em>is ready to be discovered.</em></h1><p>Aava saved your approved images, pricing and words to the storefront.</p>{sku && <span className="published-sku">SKU · {sku}</span>}<div><Link href="/">Back to products</Link><Link href="/products/new">Add another product →</Link></div></section>;
+  return <section className="published-page"><div className="published-bloom"><span>✓</span><i /><i /><i /></div><p className="capture-kicker"><span /> PUBLISHED</p><h1>{title}<br /><em>is ready to be discovered.</em></h1><p>Aava saved your approved images, pricing and words to the storefront.</p>{sku && <span className="published-sku">SKU · {sku}</span>}<div><Link href="/">Back to products</Link><Link href="/products/new?new=1">Add another product →</Link></div></section>;
 }
 
-function ErrorView({ error }: { error: string }) {
-  return <section className="workflow-error-page"><span>!</span><p className="capture-kicker"><i /> WORKFLOW PAUSED</p><h1>Your product is safe.</h1><p>{error}</p><div><Link href="/products/new">Try a new capture</Link><Link href="/">Back to dashboard</Link></div></section>;
+function ErrorView({ error, productId }: { error: string; productId: string }) {
+  return <section className="workflow-error-page"><span>!</span><p className="capture-kicker"><i /> WORKFLOW PAUSED</p><h1>Your product is safe.</h1><p>{error}</p><div><Link href={`/products/new?restore=${encodeURIComponent(productId)}`}>Back to your capture</Link><Link href="/">Back to dashboard</Link></div></section>;
 }
