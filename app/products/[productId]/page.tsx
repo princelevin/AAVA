@@ -1,62 +1,510 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element */
+
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+type Phase = "processing" | "questions" | "generating" | "review" | "published" | "error";
+type ReviewChoice = "approved" | "rejected";
+type Positioning = "budget" | "mid" | "premium";
 type JobStatus = "queued" | "running" | "completed" | "failed";
-type JobResponse = { job?: { status: JobStatus; error_message?: string | null }; error?: string };
+
+type MediaAsset = {
+  id: string;
+  origin?: string;
+  type: string;
+  imageUrl: string;
+  altText?: string | null;
+  reviewStatus?: string | null;
+  fidelity?: { status?: string | null; flagged: boolean; score?: number | null; report?: Record<string, unknown> } | null;
+};
+
+type Analysis = {
+  id: string;
+  status: string;
+  review_status: string;
+  raw_response?: Record<string, unknown>;
+  category?: string | null;
+  fabric?: string | null;
+  primary_color?: string | null;
+  colors?: string[];
+  occasions?: string[];
+  styles?: string[];
+  target_customer?: string | null;
+  selling_points?: string[];
+  confidence_scores?: { overall?: number };
+  source_voice_transcript?: string | null;
+  seller_context?: string | null;
+};
+
+type Pricing = {
+  id: string;
+  currency: string;
+  cost_price?: number | null;
+  suggested_min?: number | null;
+  suggested_max?: number | null;
+  recommended_price?: number | null;
+  rationale?: string | null;
+  confidence?: number | null;
+  market_inputs?: { options?: PricingOption[]; recommended_strategy?: string };
+  review_status?: string;
+};
+
+type PricingOption = {
+  strategy: "fast_moving" | "balanced" | "higher_margin";
+  price: number;
+  reasoning: string;
+  best_for: string;
+};
+
+type Listing = {
+  id: string;
+  title: string;
+  short_description?: string | null;
+  description: string;
+  short_caption?: string | null;
+  instagram_captions?: Array<{ angle: string; caption: string; hashtags: string[] }>;
+  hashtags?: string[];
+  generation_metadata?: { highlights?: string[] };
+  review_status?: string;
+};
+
+type WorkflowData = {
+  product: { id: string; title: string; category?: string | null; fabric?: string | null; color?: string | null; work?: string | null; occasions?: string[]; status: string; sku?: string | null; ai_confidence?: number | null };
+  analysis: Analysis | null;
+  pricing: Pricing | null;
+  listing: Listing | null;
+  originals: MediaAsset[];
+  generatedImages: MediaAsset[];
+};
+
+type AssetGenerationResponse = {
+  analysisId: string;
+  listingVersionId: string;
+  content: {
+    title: string;
+    short_description: string;
+    long_description: string;
+    highlights: string[];
+    instagram_captions: Array<{ angle: string; caption: string; hashtags: string[] }>;
+  };
+  images: MediaAsset[];
+  error?: string;
+};
+
+type PricingResponse = {
+  pricingVersionId: string;
+  currency: string;
+  options: PricingOption[];
+  recommended_strategy: string;
+  positioning_rationale: string;
+  confidence: number;
+  error?: string;
+};
+
+function money(value?: number | null) {
+  return typeof value === "number" ? `₹${Math.round(value).toLocaleString("en-IN")}` : "—";
+}
+
+function titleCase(value: string) {
+  return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function Brand() {
+  return <Link href="/" className="capture-brand"><span>आ</span><strong>aava</strong></Link>;
+}
 
 export default function ProductWorkflowPage() {
-  const params = useParams<{ productId: string }>();
+  const { productId } = useParams<{ productId: string }>();
   const searchParams = useSearchParams();
   const jobId = searchParams.get("jobId");
-  const [status, setStatus] = useState<JobStatus>("queued");
-  const [message, setMessage] = useState("Your files are safely uploaded. Aava is opening the studio.");
+  const reviewRequestId = useRef(crypto.randomUUID());
+  const [phase, setPhase] = useState<Phase>("processing");
+  const [workflow, setWorkflow] = useState<WorkflowData | null>(null);
+  const [processStep, setProcessStep] = useState(0);
+  const [generationStep, setGenerationStep] = useState(0);
+  const [positioning, setPositioning] = useState<Positioning>("mid");
+  const [costPrice, setCostPrice] = useState("");
+  const [deliveryIncluded, setDeliveryIncluded] = useState<"yes" | "no">("yes");
+  const [pricingResult, setPricingResult] = useState<PricingResponse | null>(null);
+  const [assetResult, setAssetResult] = useState<AssetGenerationResponse | null>(null);
+  const [selectedOriginal, setSelectedOriginal] = useState(0);
+  const [selectedGenerated, setSelectedGenerated] = useState(0);
+  const [copyTab, setCopyTab] = useState<"listing" | "instagram">("listing");
+  const [decisions, setDecisions] = useState<Record<string, ReviewChoice>>({});
+  const [feedback, setFeedback] = useState<Record<string, string>>({});
+  const [sku, setSku] = useState("");
+  const [message, setMessage] = useState("Aava is reading every detail in your photos.");
+  const [error, setError] = useState("");
+  const [publishing, setPublishing] = useState(false);
+  const [publishedSku, setPublishedSku] = useState("");
 
-  useEffect(() => {
-    if (!jobId) return;
-    let active = true;
-    async function checkStatus() {
-      try {
-        const response = await fetch(`/api/products/intake?jobId=${encodeURIComponent(jobId!)}`, { cache: "no-store" });
-        const result = await response.json() as JobResponse;
-        if (!active) return;
-        if (!response.ok || !result.job) {
-          setMessage(result.error ?? "We could not refresh the analysis status.");
-          return;
-        }
-        setStatus(result.job.status);
-        setMessage(result.job.status === "completed" ? "The first product draft is ready for your review." : result.job.status === "failed" ? (result.job.error_message ?? "The analysis needs another try.") : "Aava is studying the garment and listening to your notes.");
-      } catch {
-        if (active) setMessage("The status connection paused. Your product is still saved.");
+  async function loadWorkflow(setNextPhase = true) {
+    const response = await fetch(`/api/products/${productId}/workflow`, { cache: "no-store" });
+    const result = await response.json() as WorkflowData & { error?: string };
+    if (!response.ok || !result.product) throw new Error(result.error ?? "Aava could not load this workflow.");
+    setWorkflow(result);
+    if (setNextPhase) {
+      if (result.product.status === "published") {
+        setPublishedSku(result.product.sku ?? "");
+        setPhase("published");
+      } else if (result.generatedImages.length > 0 && result.listing) {
+        setPhase("review");
+      } else if (result.analysis?.status === "completed") {
+        setPhase("questions");
       }
     }
-    void checkStatus();
-    const interval = window.setInterval(() => { if (status !== "completed" && status !== "failed") void checkStatus(); }, 3_000);
-    return () => { active = false; window.clearInterval(interval); };
-  }, [jobId, status]);
+    return result;
+  }
 
-  const completed = status === "completed";
-  const failed = status === "failed";
+  useEffect(() => {
+    let active = true;
+    let interval: number | undefined;
+
+    async function begin() {
+      try {
+        const initial = await loadWorkflow(!jobId);
+        if (!active || !jobId || initial.product.status === "published" || initial.generatedImages.length > 0) return;
+
+        async function poll() {
+          const response = await fetch(`/api/products/intake?jobId=${encodeURIComponent(jobId!)}`, { cache: "no-store" });
+          const result = await response.json() as { job?: { status: JobStatus; error_message?: string | null }; error?: string };
+          if (!active) return;
+          if (!response.ok || !result.job) throw new Error(result.error ?? "Aava lost the processing status.");
+          if (result.job.status === "failed") throw new Error(result.job.error_message ?? "Product analysis needs another try.");
+          if (result.job.status === "completed") {
+            setProcessStep(3);
+            setMessage("The product profile is ready. Aava has two quick questions.");
+            if (interval) window.clearInterval(interval);
+            await loadWorkflow(true);
+          }
+        }
+
+        await poll();
+        interval = window.setInterval(() => { void poll().catch(handleFatalError); }, 2_500);
+      } catch (loadError) {
+        handleFatalError(loadError);
+      }
+    }
+
+    function handleFatalError(caught: unknown) {
+      if (!active) return;
+      setError(caught instanceof Error ? caught.message : "Aava could not continue this workflow.");
+      setPhase("error");
+      if (interval) window.clearInterval(interval);
+    }
+
+    void begin();
+    return () => { active = false; if (interval) window.clearInterval(interval); };
+    // The workflow should bootstrap once for this route.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [productId, jobId]);
+
+  useEffect(() => {
+    if (phase !== "processing") return;
+    const timer = window.setInterval(() => setProcessStep((current) => Math.min(current + 1, 2)), 4_200);
+    return () => window.clearInterval(timer);
+  }, [phase]);
+
+  useEffect(() => {
+    if (phase !== "generating") return;
+    const timer = window.setInterval(() => setGenerationStep((current) => Math.min(current + 1, 4)), 7_500);
+    return () => window.clearInterval(timer);
+  }, [phase]);
+
+  async function answerQuestions() {
+    setPhase("generating");
+    setGenerationStep(0);
+    setError("");
+    try {
+      const pricingResponse = await fetch(`/api/products/${productId}/pricing-options`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          positioning,
+          costPrice: costPrice ? Number(costPrice) : undefined,
+          merchantContext: `Delivery is ${deliveryIncluded === "yes" ? "included" : "charged separately"}.`,
+        }),
+      });
+      const pricing = await pricingResponse.json() as PricingResponse;
+      if (!pricingResponse.ok || !pricing.pricingVersionId) throw new Error(pricing.error ?? "Aava could not prepare pricing.");
+      setPricingResult(pricing);
+      setGenerationStep(1);
+
+      const generationResponse = await fetch(`/api/products/${productId}/generate-assets`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ language: "en-IN", tone: positioning === "premium" ? "luxurious, editorial and specific" : positioning === "budget" ? "friendly, practical and value-led" : "warm, polished and specific", quality: "hd", fidelityThreshold: 0.82 }),
+      });
+      const assets = await generationResponse.json() as AssetGenerationResponse;
+      if (!generationResponse.ok || !assets.listingVersionId) throw new Error(assets.error ?? "Aava could not create the asset set.");
+      setAssetResult(assets);
+      setGenerationStep(5);
+      await loadWorkflow(false);
+      setPhase("review");
+    } catch (generationError) {
+      setError(generationError instanceof Error ? generationError.message : "Aava could not finish this asset set.");
+      setPhase("questions");
+    }
+  }
+
+  const originals = workflow?.originals ?? [];
+  const generatedImages = assetResult?.images ?? workflow?.generatedImages ?? [];
+  const listing: Listing | null = assetResult ? {
+    id: assetResult.listingVersionId,
+    title: assetResult.content.title,
+    short_description: assetResult.content.short_description,
+    description: assetResult.content.long_description,
+    instagram_captions: assetResult.content.instagram_captions,
+    generation_metadata: { highlights: assetResult.content.highlights },
+  } : workflow?.listing ?? null;
+  const pricing: Pricing | null = pricingResult ? {
+    id: pricingResult.pricingVersionId,
+    currency: pricingResult.currency,
+    recommended_price: pricingResult.options.find((option) => option.strategy === pricingResult.recommended_strategy)?.price,
+    suggested_min: Math.min(...pricingResult.options.map((option) => option.price)),
+    suggested_max: Math.max(...pricingResult.options.map((option) => option.price)),
+    rationale: pricingResult.positioning_rationale,
+    confidence: pricingResult.confidence,
+    market_inputs: { options: pricingResult.options, recommended_strategy: pricingResult.recommended_strategy },
+  } : workflow?.pricing ?? null;
+  const analysis = workflow?.analysis ?? null;
+
+  const reviewTargets = [
+    ...(analysis ? [`analysis:${analysis.id}`] : []),
+    ...(pricing ? [`pricing:${pricing.id}`] : []),
+    ...(listing ? [`listing:${listing.id}`] : []),
+    ...generatedImages.map((image) => `image:${image.id}`),
+  ];
+  const allReviewed = reviewTargets.length > 0 && reviewTargets.every((target) => decisions[target]);
+  const allApproved = allReviewed && reviewTargets.every((target) => decisions[target] === "approved");
+
+  function choose(target: string, decision: ReviewChoice) {
+    setDecisions((current) => ({ ...current, [target]: decision }));
+  }
+
+  function approveEverything() {
+    setDecisions(Object.fromEntries(reviewTargets.map((target) => [target, "approved"])));
+  }
+
+  async function submitReview() {
+    if (!allReviewed) return;
+    setPublishing(true);
+    setError("");
+    const payload = reviewTargets.map((target) => {
+      const [targetType, targetId] = target.split(":");
+      const decision = decisions[target];
+      return {
+        targetType,
+        targetId,
+        decision,
+        feedback: decision === "rejected" ? (feedback[target]?.trim() || "Please regenerate this asset with closer attention to the original product.") : undefined,
+      };
+    });
+    try {
+      const response = await fetch(`/api/products/${productId}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": reviewRequestId.current },
+        body: JSON.stringify({ decisions: payload, publishWhenReady: allApproved, sku: sku.trim() || undefined }),
+      });
+      const result = await response.json() as { published?: boolean; sku?: string; error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Aava could not save your review.");
+      if (result.published) {
+        setPublishedSku(result.sku ?? sku);
+        setPhase("published");
+      } else {
+        setMessage("Your feedback is saved. Aava will use it for the next generation.");
+        setPublishing(false);
+      }
+    } catch (reviewError) {
+      setError(reviewError instanceof Error ? reviewError.message : "Aava could not save your review.");
+      setPublishing(false);
+    }
+  }
+
   return (
-    <main className="workflow-shell">
-      <header className="workflow-header"><Link href="/" className="capture-brand"><span>आ</span><strong>aava</strong></Link><Link href="/products/new">＋ Add another</Link></header>
-      <section className="workflow-card">
-        <p className="capture-kicker"><span /> PRODUCT WORKFLOW</p>
-        <div className={completed ? "workflow-orbit complete" : failed ? "workflow-orbit failed" : "workflow-orbit"}><span>आ</span><i /><i /></div>
-        <p className="workflow-overline">{completed ? "DRAFT READY" : failed ? "NEEDS ATTENTION" : "AAVA IS AT WORK"}</p>
-        <h1>{completed ? "Your product has a story now." : failed ? "The product is safe." : "Turning your capture into commerce."}</h1>
-        <p className="workflow-message">{message}</p>
-        <div className="workflow-steps">
-          <article className="done"><span>✓</span><div><strong>Capture saved</strong><small>Original photos and merchant notes</small></div></article>
-          <article className={completed ? "done" : failed ? "failed" : "active"}><span>{completed ? "✓" : failed ? "!" : "✦"}</span><div><strong>Understand the product</strong><small>Fabric, colour, craft, occasion and customer</small></div></article>
-          <article className={completed ? "ready" : ""}><span>03</span><div><strong>Review and position</strong><small>Choose pricing, images and listing copy</small></div></article>
-          <article><span>04</span><div><strong>Publish</strong><small>Approve assets, assign SKU and go live</small></div></article>
-        </div>
-        <div className="workflow-actions">{failed ? <Link href="/products/new" className="capture-submit"><span>TRY A NEW CAPTURE</span><i>→</i></Link> : completed ? <span className="workflow-wait"><i /> Draft ready for the review workspace</span> : <span className="workflow-wait"><i /> This usually takes less than a minute</span>}<Link href="/">Back to dashboard</Link></div>
-        <small className="workflow-id">Product {params.productId}</small>
-      </section>
+    <main className="ai-workflow-shell">
+      <header className="ai-workflow-header">
+        <Brand />
+        <div className="workflow-breadcrumb"><Link href="/">Products</Link><span>/</span><strong>{workflow?.product.title || "New product"}</strong></div>
+        <div className="workflow-live"><i /> AI WORKFLOW</div>
+      </header>
+
+      {phase === "processing" && <ProcessingView step={processStep} originals={originals} message={message} />}
+      {phase === "questions" && <QuestionsView positioning={positioning} setPositioning={setPositioning} costPrice={costPrice} setCostPrice={setCostPrice} deliveryIncluded={deliveryIncluded} setDeliveryIncluded={setDeliveryIncluded} onContinue={answerQuestions} error={error} />}
+      {phase === "generating" && <GeneratingView step={generationStep} originals={originals} />}
+      {phase === "review" && analysis && pricing && listing && (
+        <ReviewView
+          workflow={workflow}
+          analysis={analysis}
+          pricing={pricing}
+          listing={listing}
+          originals={originals}
+          generatedImages={generatedImages}
+          selectedOriginal={selectedOriginal}
+          setSelectedOriginal={setSelectedOriginal}
+          selectedGenerated={selectedGenerated}
+          setSelectedGenerated={setSelectedGenerated}
+          copyTab={copyTab}
+          setCopyTab={setCopyTab}
+          decisions={decisions}
+          feedback={feedback}
+          setFeedback={setFeedback}
+          choose={choose}
+          approveEverything={approveEverything}
+          allReviewed={allReviewed}
+          allApproved={allApproved}
+          sku={sku}
+          setSku={setSku}
+          submitReview={submitReview}
+          publishing={publishing}
+          error={error}
+          message={message}
+        />
+      )}
+      {phase === "published" && <PublishedView title={workflow?.product.title ?? listing?.title ?? "Your product"} sku={publishedSku} />}
+      {phase === "error" && <ErrorView error={error} />}
     </main>
   );
+}
+
+function ProcessingView({ step, originals, message }: { step: number; originals: MediaAsset[]; message: string }) {
+  const steps = [
+    ["Analysing your photos", "Reading colour, weave, silhouette and fine details"],
+    ["Building the product profile", "Understanding fabric, craft, occasion and customer"],
+    ["Preparing smart pricing", "Looking for the right positioning and price signals"],
+  ];
+  return (
+    <section className="live-process-page">
+      <div className="live-process-copy">
+        <p className="capture-kicker"><span /> AAVA IS WORKING</p>
+        <h1>Watching closely.<br /><em>Thinking deeply.</em></h1>
+        <p>{message}</p>
+        <div className="live-step-list">
+          {steps.map(([title, detail], index) => <article className={index < step ? "done" : index === step ? "active" : ""} key={title}><span>{index < step ? "✓" : String(index + 1).padStart(2, "0")}</span><div><strong>{title}</strong><small>{detail}</small></div>{index === step && <i />}</article>)}
+        </div>
+        <p className="processing-note"><i /> You can leave this page. Your work is saved safely.</p>
+      </div>
+      <div className="ai-vision-stage">
+        <div className="vision-label"><span>LIVE VISION</span><b>GPT-4.1</b></div>
+        <div className="vision-photo">
+          {originals[0] ? <img src={originals[0].imageUrl} alt="Product being analysed" /> : <div className="vision-placeholder" />}
+          <div className="scan-line" />
+          <i className="scan-corner a" /><i className="scan-corner b" /><i className="scan-corner c" /><i className="scan-corner d" />
+          <span className="vision-tag fabric">FABRIC <b>examining</b></span>
+          <span className="vision-tag colour">COLOUR <b>mapping</b></span>
+          <span className="vision-tag craft">CRAFT <b>detecting</b></span>
+        </div>
+        <div className="vision-stream"><span>✦</span><p><b>Aava noticed</b><br />Studying border details and surface texture…</p><i /><i /><i /></div>
+      </div>
+    </section>
+  );
+}
+
+function QuestionsView({ positioning, setPositioning, costPrice, setCostPrice, deliveryIncluded, setDeliveryIncluded, onContinue, error }: { positioning: Positioning; setPositioning: (value: Positioning) => void; costPrice: string; setCostPrice: (value: string) => void; deliveryIncluded: "yes" | "no"; setDeliveryIncluded: (value: "yes" | "no") => void; onContinue: () => void; error: string }) {
+  return (
+    <section className="questions-page">
+      <div className="question-ready"><span>✓</span><div><small>PRODUCT PROFILE COMPLETE</small><strong>Aava understands the piece.</strong></div></div>
+      <p className="capture-kicker"><span /> TWO QUICK QUESTIONS</p>
+      <h1>Help Aava price it<br /><em>like you would.</em></h1>
+      <p className="question-intro">Your answers shape the selling strategy. There are no wrong choices.</p>
+
+      <div className="question-card">
+        <div className="question-number">01</div>
+        <div className="question-body"><h2>Where should this product sit?</h2><p>Choose the feeling you want customers to have about the price.</p>
+          <div className="positioning-options">
+            {(["budget", "mid", "premium"] as Positioning[]).map((value) => <button key={value} className={positioning === value ? "selected" : ""} onClick={() => setPositioning(value)}><span>{value === "budget" ? "₹" : value === "mid" ? "₹₹" : "₹₹₹"}</span><strong>{value === "budget" ? "Everyday value" : value === "mid" ? "Thoughtful quality" : "Premium piece"}</strong><small>{value === "budget" ? "Quick-moving, accessible" : value === "mid" ? "Balanced price and margin" : "Craft-led, higher margin"}</small><i>{positioning === value ? "✓" : ""}</i></button>)}
+          </div>
+        </div>
+      </div>
+
+      <div className="question-card">
+        <div className="question-number">02</div>
+        <div className="question-body"><h2>What did the piece cost you?</h2><p>Optional, but it helps Aava protect your margin.</p>
+          <div className="cost-row"><label><span>YOUR COST PRICE</span><div>₹ <input inputMode="numeric" value={costPrice} onChange={(event) => setCostPrice(event.target.value.replace(/\D/g, ""))} placeholder="1,350" /></div></label><div className="delivery-toggle"><span>Delivery in selling price?</span><div><button className={deliveryIncluded === "yes" ? "selected" : ""} onClick={() => setDeliveryIncluded("yes")}>Yes</button><button className={deliveryIncluded === "no" ? "selected" : ""} onClick={() => setDeliveryIncluded("no")}>No</button></div></div></div>
+        </div>
+      </div>
+      {error && <p className="capture-error" role="alert"><span>!</span>{error}</p>}
+      <button className="question-continue" onClick={onContinue}><span>CONTINUE WITH AAVA</span><i>→</i></button>
+      <p className="question-private">✦ Aava uses these answers only for this product.</p>
+    </section>
+  );
+}
+
+function GeneratingView({ step, originals }: { step: number; originals: MediaAsset[] }) {
+  const tasks = ["Building three price strategies", "Creating a clean catalog image", "Placing the product in a lifestyle scene", "Crafting the campaign visual", "Writing titles, descriptions and captions"];
+  return (
+    <section className="generation-page">
+      <div className="generation-orbit"><span>आ</span>{Array.from({ length: 5 }).map((_, index) => <i key={index} />)}</div>
+      <p className="capture-kicker"><span /> AUTONOMOUS COMMERCE STUDIO</p>
+      <h1>Aava is building<br />your complete listing.</h1>
+      <p>Images, pricing and words are being created together—then checked against your original.</p>
+      <div className="generation-grid">
+        <div className="generation-original">{originals[0] ? <img src={originals[0].imageUrl} alt="Original product" /> : <div />}<span>YOUR ORIGINAL</span></div>
+        <div className="generation-arrow"><i>✦</i><span /><span /><span /></div>
+        <div className="generation-output"><div className="output-shimmer" /><span>AAVA&apos;S VERSIONS</span><b>3</b></div>
+      </div>
+      <div className="generation-task"><span>{step >= tasks.length ? "✓" : "✦"}</span><div><small>NOW WORKING ON</small><strong>{tasks[Math.min(step, tasks.length - 1)]}</strong></div><i>{Math.min(92, 18 + step * 18)}%</i></div>
+      <p className="generation-wait">Image generation and product checks can take a few minutes.</p>
+    </section>
+  );
+}
+
+function DecisionButtons({ target, decisions, choose }: { target: string; decisions: Record<string, ReviewChoice>; choose: (target: string, value: ReviewChoice) => void }) {
+  return <div className="decision-buttons"><button className={decisions[target] === "rejected" ? "reject selected" : "reject"} onClick={() => choose(target, "rejected")}>× Reject</button><button className={decisions[target] === "approved" ? "approve selected" : "approve"} onClick={() => choose(target, "approved")}>✓ Approve</button></div>;
+}
+
+function ReviewView({ workflow, analysis, pricing, listing, originals, generatedImages, selectedOriginal, setSelectedOriginal, selectedGenerated, setSelectedGenerated, copyTab, setCopyTab, decisions, feedback, setFeedback, choose, approveEverything, allReviewed, allApproved, sku, setSku, submitReview, publishing, error, message }: {
+  workflow: WorkflowData | null; analysis: Analysis; pricing: Pricing; listing: Listing; originals: MediaAsset[]; generatedImages: MediaAsset[]; selectedOriginal: number; setSelectedOriginal: (value: number) => void; selectedGenerated: number; setSelectedGenerated: (value: number) => void; copyTab: "listing" | "instagram"; setCopyTab: (value: "listing" | "instagram") => void; decisions: Record<string, ReviewChoice>; feedback: Record<string, string>; setFeedback: React.Dispatch<React.SetStateAction<Record<string, string>>>; choose: (target: string, value: ReviewChoice) => void; approveEverything: () => void; allReviewed: boolean; allApproved: boolean; sku: string; setSku: (value: string) => void; submitReview: () => void; publishing: boolean; error: string; message: string;
+}) {
+  const selectedImage = generatedImages[selectedGenerated];
+  const imageTarget = selectedImage ? `image:${selectedImage.id}` : "";
+  const pricingOptions = pricing.market_inputs?.options ?? [];
+  const profileTarget = `analysis:${analysis.id}`;
+  const pricingTarget = `pricing:${pricing.id}`;
+  const listingTarget = `listing:${listing.id}`;
+  return (
+    <section className="review-page">
+      <div className="review-title-row"><div><p className="capture-kicker"><span /> READY FOR YOUR EYES</p><h1>Aava made the first draft.<br /><em>You make the final call.</em></h1><p>Compare every generated asset with your original, then approve what feels true.</p></div><div className="review-summary"><span>✦</span><div><small>AI CONFIDENCE</small><strong>{Math.round((analysis.confidence_scores?.overall ?? workflow?.product.ai_confidence ?? .9) * 100)}%</strong></div></div></div>
+
+      <div className="review-section-title"><div><span>01</span><div><h2>Visual direction</h2><p>Original photos stay on the left. Aava&apos;s catalog-ready versions are on the right.</p></div></div><button onClick={approveEverything}>✓ Approve everything</button></div>
+      <div className="comparison-grid">
+        <article className="original-panel"><header><span>YOUR ORIGINAL</span><small>{originals.length} PHOTO{originals.length === 1 ? "" : "S"}</small></header><div className="comparison-image">{originals[selectedOriginal] && <img src={originals[selectedOriginal].imageUrl} alt="Merchant original" />}</div><div className="comparison-thumbs">{originals.map((image, index) => <button className={index === selectedOriginal ? "selected" : ""} onClick={() => setSelectedOriginal(index)} key={image.id}><img src={image.imageUrl} alt={`Original ${index + 1}`} /></button>)}</div><p>Untouched merchant upload</p></article>
+        <div className="compare-bridge"><span>✦</span><i /><b>MATCH<br />CHECK</b></div>
+        <article className="generated-panel"><header><div>{generatedImages.map((image, index) => <button className={index === selectedGenerated ? "selected" : ""} onClick={() => setSelectedGenerated(index)} key={image.id}>{titleCase(image.type)}</button>)}</div>{selectedImage?.fidelity && <span className={selectedImage.fidelity.flagged ? "fidelity flagged" : "fidelity"}>{selectedImage.fidelity.flagged ? "! Needs a closer look" : `✓ ${Math.round((selectedImage.fidelity.score ?? 0) * 100)}% product match`}</span>}</header><div className="comparison-image generated">{selectedImage && <img src={selectedImage.imageUrl} alt={selectedImage.altText ?? `${selectedImage.type} generated image`} />}<span>AI GENERATED</span></div>{selectedImage && <DecisionButtons target={imageTarget} decisions={decisions} choose={choose} />}{decisions[imageTarget] === "rejected" && <textarea className="reject-feedback" value={feedback[imageTarget] ?? ""} onChange={(event) => setFeedback((current) => ({ ...current, [imageTarget]: event.target.value }))} placeholder="Tell Aava what needs to change…" />}</article>
+      </div>
+
+      <div className="review-section-title"><div><span>02</span><div><h2>Product understanding</h2><p>Check that Aava understood the garment before approving the listing.</p></div></div><DecisionButtons target={profileTarget} decisions={decisions} choose={choose} /></div>
+      <div className="profile-review-card"><div className="profile-tags"><span><small>FABRIC</small><strong>{analysis.fabric || workflow?.product.fabric || "Not specified"}</strong></span><span><small>COLOUR</small><strong>{analysis.primary_color || workflow?.product.color || "Not specified"}</strong></span><span><small>CATEGORY</small><strong>{titleCase(analysis.category || workflow?.product.category || "Indian wear")}</strong></span><span><small>BEST FOR</small><strong>{analysis.occasions?.slice(0, 2).join(" · ") || "Versatile occasions"}</strong></span></div><div className="profile-story"><small>AAVA&apos;S READ</small><p>{analysis.selling_points?.join(" · ") || analysis.target_customer || "A thoughtfully detailed Indian fashion piece with versatile styling potential."}</p></div></div>
+      {decisions[profileTarget] === "rejected" && <textarea className="reject-feedback wide" value={feedback[profileTarget] ?? ""} onChange={(event) => setFeedback((current) => ({ ...current, [profileTarget]: event.target.value }))} placeholder="What did Aava misunderstand?" />}
+
+      <div className="review-two-column">
+        <section>
+          <div className="review-section-title compact"><div><span>03</span><div><h2>Smart pricing</h2><p>Three ways to position this piece.</p></div></div><DecisionButtons target={pricingTarget} decisions={decisions} choose={choose} /></div>
+          <div className="pricing-review-list">{pricingOptions.length ? pricingOptions.map((option) => <article className={pricing.market_inputs?.recommended_strategy === option.strategy ? "recommended" : ""} key={option.strategy}><div><span>{titleCase(option.strategy)}</span>{pricing.market_inputs?.recommended_strategy === option.strategy && <b>AAVA&apos;S PICK</b>}</div><strong>{money(option.price)}</strong><p>{option.best_for || option.reasoning}</p></article>) : <article className="recommended"><div><span>Recommended</span><b>AAVA&apos;S PICK</b></div><strong>{money(pricing.recommended_price)}</strong><p>{pricing.rationale}</p></article>}</div>
+          {decisions[pricingTarget] === "rejected" && <textarea className="reject-feedback wide" value={feedback[pricingTarget] ?? ""} onChange={(event) => setFeedback((current) => ({ ...current, [pricingTarget]: event.target.value }))} placeholder="What price range would feel right?" />}
+        </section>
+
+        <section>
+          <div className="review-section-title compact"><div><span>04</span><div><h2>Listing copy</h2><p>Ready for your store and social channels.</p></div></div><DecisionButtons target={listingTarget} decisions={decisions} choose={choose} /></div>
+          <div className="copy-review-card"><nav><button className={copyTab === "listing" ? "selected" : ""} onClick={() => setCopyTab("listing")}>Store listing</button><button className={copyTab === "instagram" ? "selected" : ""} onClick={() => setCopyTab("instagram")}>Instagram</button></nav>{copyTab === "listing" ? <div><small>PRODUCT TITLE</small><h3>{listing.title}</h3><p className="short-copy">{listing.short_description}</p><small>FULL DESCRIPTION</small><p>{listing.description}</p><div className="copy-highlights">{listing.generation_metadata?.highlights?.map((highlight) => <span key={highlight}>✓ {highlight}</span>)}</div></div> : <div className="instagram-copy"><span>◎</span><p>{listing.instagram_captions?.[0]?.caption || listing.short_caption}</p><div>{listing.instagram_captions?.[0]?.hashtags?.map((tag) => <b key={tag}>{tag}</b>)}</div></div>}</div>
+          {decisions[listingTarget] === "rejected" && <textarea className="reject-feedback wide" value={feedback[listingTarget] ?? ""} onChange={(event) => setFeedback((current) => ({ ...current, [listingTarget]: event.target.value }))} placeholder="What tone or detail should change?" />}
+        </section>
+      </div>
+
+      <div className="review-footer"><div><small>{allReviewed ? "REVIEW COMPLETE" : `${Object.keys(decisions).length} OF ${1 + 1 + 1 + generatedImages.length} ITEMS REVIEWED`}</small><strong>{allApproved ? "Everything looks true to the product." : allReviewed ? "Your feedback is ready to save." : "Review each item to continue."}</strong></div>{allApproved && <label><span>SKU (OPTIONAL)</span><input value={sku} onChange={(event) => setSku(event.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} placeholder="Aava can assign one" /></label>}<button onClick={submitReview} disabled={!allReviewed || publishing}>{publishing ? "SAVING YOUR REVIEW…" : allApproved ? "APPROVE & PUBLISH →" : "SAVE FEEDBACK →"}</button></div>
+      {message.includes("feedback") && <p className="review-saved">✓ {message}</p>}
+      {error && <p className="capture-error" role="alert"><span>!</span>{error}</p>}
+    </section>
+  );
+}
+
+function PublishedView({ title, sku }: { title: string; sku: string }) {
+  return <section className="published-page"><div className="published-bloom"><span>✓</span><i /><i /><i /></div><p className="capture-kicker"><span /> PUBLISHED</p><h1>{title}<br /><em>is ready to be discovered.</em></h1><p>Aava saved your approved images, pricing and words to the storefront.</p>{sku && <span className="published-sku">SKU · {sku}</span>}<div><Link href="/">Back to products</Link><Link href="/products/new">Add another product →</Link></div></section>;
+}
+
+function ErrorView({ error }: { error: string }) {
+  return <section className="workflow-error-page"><span>!</span><p className="capture-kicker"><i /> WORKFLOW PAUSED</p><h1>Your product is safe.</h1><p>{error}</p><div><Link href="/products/new">Try a new capture</Link><Link href="/">Back to dashboard</Link></div></section>;
 }
