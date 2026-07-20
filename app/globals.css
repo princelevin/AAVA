@@ -476,6 +476,7 @@ h1, h2, .shop-brand strong { font-family: Georgia, "Times New Roman", serif; }
 .capture-hint span { color: #d7b66d; }
 .voice-recorder { display: grid; grid-template-columns: 48px 1fr auto; align-items: center; gap: 12px; min-height: 82px; padding: 13px; border: 1px solid #2f3048; border-radius: 13px; background: #111226; }
 .record-or-stop { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid rgba(215,182,109,.32); border-radius: 50%; background: rgba(215,182,109,.08); cursor: pointer; }
+.record-or-stop:disabled { cursor: wait; opacity: .55; }
 .record-or-stop i { width: 13px; height: 13px; border-radius: 50%; background: #d7b66d; box-shadow: 0 0 0 5px rgba(215,182,109,.08); }
 .is-recording .record-or-stop { animation: voice-pulse 1.3s infinite; }
 .is-recording .record-or-stop i { border-radius: 2px; background: #ef7885; }
@@ -498,8 +499,15 @@ h1, h2, .shop-brand strong { font-family: Georgia, "Times New Roman", serif; }
 .story-divider::before, .story-divider::after { content: ""; height: 1px; flex: 1; background: #27283e; }
 .story-field { position: relative; display: grid; gap: 8px; }
 .story-field > span { color: #c4becc; font-size: 9px; font-weight: 700; }
+.transcript-field { margin-top: 20px; }
+.transcript-status { display: flex; align-items: center; gap: 6px; width: max-content; max-width: 100%; color: #777286; font-size: 7px; font-weight: 800; letter-spacing: .08em; line-height: 1.4; }
+.transcript-status i { width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: #5f5a6e; }
+.transcript-status.live { color: #79c8b3; }
+.transcript-status.live i { background: #79c8b3; box-shadow: 0 0 0 5px rgba(121,200,179,.08); animation: voice-pulse 1.3s infinite; }
 .story-field textarea { width: 100%; min-height: 148px; resize: vertical; padding: 14px; border: 1px solid #303149; border-radius: 11px; outline: 0; background: #090a1b; color: #f6f0e5; font: 11px/1.65 ui-sans-serif, sans-serif; }
 .story-field textarea:focus { border-color: #9f8959; box-shadow: 0 0 0 3px rgba(215,182,109,.06); }
+.transcript-field.is-live textarea { border-color: rgba(121,200,179,.42); box-shadow: 0 0 0 3px rgba(121,200,179,.05); }
+.story-field textarea:read-only { cursor: default; }
 .story-field textarea::placeholder { color: #5f5a6e; }
 .story-field small { position: absolute; right: 11px; bottom: 10px; color: #5f5a6e; font-size: 7px; }
 .prompt-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }

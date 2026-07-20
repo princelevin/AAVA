@@ -13,9 +13,36 @@ const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 type Preview = { file: File; url: string; id: string };
 type IntakeResponse = { productId?: string; analysisJobId?: string | null; error?: string };
+type TranscriptionResponse = { text?: string; error?: string };
+type SpeechResult = { readonly isFinal: boolean; readonly 0: { readonly transcript: string } };
+type SpeechEvent = { readonly results: ArrayLike<SpeechResult> };
+type SpeechErrorEvent = { readonly error: string };
+type BrowserSpeechRecognition = {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: SpeechEvent) => void) | null;
+  onerror: ((event: SpeechErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+};
+type BrowserSpeechRecognitionConstructor = new () => BrowserSpeechRecognition;
 
 function formatTime(seconds: number) {
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+function joinTranscript(existing: string, spoken: string) {
+  return [existing.trim(), spoken.trim()].filter(Boolean).join(existing.trim() ? "\n\n" : "").slice(0, 4_000);
+}
+
+function recordingFilename(mimeType: string) {
+  if (mimeType.includes("mp4") || mimeType.includes("m4a")) return "aava-product-note.m4a";
+  if (mimeType.includes("mpeg")) return "aava-product-note.mp3";
+  if (mimeType.includes("wav")) return "aava-product-note.wav";
+  return "aava-product-note.webm";
 }
 
 export default function CaptureProductPage() {
@@ -24,6 +51,9 @@ export default function CaptureProductPage() {
   const uploadRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const recordingActiveRef = useRef(false);
+  const transcriptBeforeRecordingRef = useRef("");
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const idempotencyKey = useRef(crypto.randomUUID());
@@ -34,6 +64,8 @@ export default function CaptureProductPage() {
   const [voiceNote, setVoiceNote] = useState<File | null>(null);
   const [voiceUrl, setVoiceUrl] = useState("");
   const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [liveCaptionStatus, setLiveCaptionStatus] = useState<"idle" | "live" | "unavailable">("idle");
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -89,6 +121,8 @@ export default function CaptureProductPage() {
   }, [description, draftReady, previews, recordingSeconds, voiceNote]);
 
   useEffect(() => () => {
+    recordingActiveRef.current = false;
+    recognitionRef.current?.abort();
     streamRef.current?.getTracks().forEach((track) => track.stop());
   }, []);
 
@@ -136,8 +170,69 @@ export default function CaptureProductPage() {
     });
   }
 
+  function startLiveCaptions() {
+    const speechWindow = window as typeof window & {
+      SpeechRecognition?: BrowserSpeechRecognitionConstructor;
+      webkitSpeechRecognition?: BrowserSpeechRecognitionConstructor;
+    };
+    const Recognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
+    if (!Recognition) {
+      setLiveCaptionStatus("unavailable");
+      return;
+    }
+
+    const recognition = new Recognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = "en-IN";
+    recognition.onresult = (event) => {
+      const spoken = Array.from(event.results).map((result) => result[0]?.transcript ?? "").join(" ");
+      setDescription(joinTranscript(transcriptBeforeRecordingRef.current, spoken));
+      setLiveCaptionStatus("live");
+    };
+    recognition.onerror = (event) => {
+      if (event.error !== "aborted") setLiveCaptionStatus("unavailable");
+    };
+    recognition.onend = () => {
+      recognitionRef.current = null;
+      if (recordingActiveRef.current) setLiveCaptionStatus("unavailable");
+    };
+    recognitionRef.current = recognition;
+    try {
+      recognition.start();
+      setLiveCaptionStatus("live");
+    } catch {
+      recognitionRef.current = null;
+      setLiveCaptionStatus("unavailable");
+    }
+  }
+
+  async function transcribeRecording(file: File) {
+    setTranscribing(true);
+    try {
+      const formData = new FormData();
+      formData.append("audio", file);
+      const response = await fetch("/api/ai/transcribe", { method: "POST", body: formData });
+      const result = await response.json() as TranscriptionResponse;
+      if (!response.ok || !result.text?.trim()) throw new Error(result.error ?? "Aava could not transcribe this recording.");
+      setDescription(joinTranscript(transcriptBeforeRecordingRef.current, result.text));
+      setError("");
+    } catch (transcriptionError) {
+      setError(transcriptionError instanceof Error
+        ? `${transcriptionError.message} You can edit the live transcript below or try recording again.`
+        : "Aava could not finish the transcript. You can edit the live words below or try recording again.");
+    } finally {
+      setTranscribing(false);
+      setLiveCaptionStatus("idle");
+    }
+  }
+
   async function toggleRecording() {
+    if (transcribing) return;
     if (recording) {
+      recordingActiveRef.current = false;
+      recognitionRef.current?.stop();
+      recognitionRef.current = null;
       recorderRef.current?.stop();
       setRecording(false);
       return;
@@ -154,25 +249,32 @@ export default function CaptureProductPage() {
       const recorder = new MediaRecorder(stream);
       recorderRef.current = recorder;
       chunksRef.current = [];
+      transcriptBeforeRecordingRef.current = description.trim();
       recorder.ondataavailable = (event) => {
         if (event.data.size) chunksRef.current.push(event.data);
       };
       recorder.onstop = () => {
         const mimeType = recorder.mimeType || "audio/webm";
         const blob = new Blob(chunksRef.current, { type: mimeType });
-        const file = new File([blob], "aava-product-note.webm", { type: mimeType });
+        const file = new File([blob], recordingFilename(mimeType), { type: mimeType });
         if (voiceUrl) URL.revokeObjectURL(voiceUrl);
         setVoiceNote(file);
         setVoiceUrl(URL.createObjectURL(file));
         stream.getTracks().forEach((track) => track.stop());
         streamRef.current = null;
+        void transcribeRecording(file);
       };
       setError("");
       setRecordingSeconds(0);
+      if (voiceUrl) URL.revokeObjectURL(voiceUrl);
       setVoiceNote(null);
+      setVoiceUrl("");
+      recordingActiveRef.current = true;
       recorder.start();
       setRecording(true);
+      startLiveCaptions();
     } catch {
+      recordingActiveRef.current = false;
       setError("Microphone access was blocked. Allow it in your browser, or type the product details below.");
     }
   }
@@ -182,6 +284,7 @@ export default function CaptureProductPage() {
     setVoiceNote(null);
     setVoiceUrl("");
     setRecordingSeconds(0);
+    setLiveCaptionStatus("idle");
   }
 
   async function startFresh() {
@@ -193,6 +296,8 @@ export default function CaptureProductPage() {
     setVoiceUrl("");
     setDescription("");
     setRecordingSeconds(0);
+    setTranscribing(false);
+    setLiveCaptionStatus("idle");
     setRestored(false);
     setError("");
     idempotencyKey.current = crypto.randomUUID();
@@ -253,7 +358,17 @@ export default function CaptureProductPage() {
     }
   }
 
-  const canSubmit = previews.length > 0 && Boolean(voiceNote || description.trim()) && !submitting;
+  const canSubmit = previews.length > 0 && Boolean(voiceNote || description.trim()) && !recording && !transcribing && !submitting;
+
+  const transcriptStatus = recording
+    ? liveCaptionStatus === "live"
+      ? "LIVE · Your words are appearing as you speak"
+      : "RECORDING · The final transcript will appear when you stop"
+    : transcribing
+      ? "WHISPER IS POLISHING YOUR TRANSCRIPT…"
+      : voiceNote
+        ? "TRANSCRIPT READY · Edit anything Aava misheard"
+        : "RECORD OR TYPE · Add the details Aava should know";
 
   return (
     <main className="capture-shell">
@@ -327,24 +442,25 @@ export default function CaptureProductPage() {
           </div>
 
           <div className={recording ? "voice-recorder is-recording" : "voice-recorder"}>
-            <button className="record-or-stop" onClick={toggleRecording} aria-label={recording ? "Stop recording" : "Record voice note"}><i /></button>
+            <button className="record-or-stop" onClick={toggleRecording} disabled={transcribing} aria-label={recording ? "Stop recording" : "Record voice note"}><i /></button>
             <div className="voice-copy">
-              <strong>{recording ? "Listening to you…" : voiceNote ? "Voice note ready" : "Record a voice note"}</strong>
-              <small>{recording ? "Tap the square when you are done" : voiceNote ? `${formatTime(recordingSeconds)} · Aava will transcribe it` : "Speak in Hindi, English or your own mix"}</small>
+              <strong>{recording ? "Listening to you…" : transcribing ? "Turning voice into text…" : voiceNote ? "Voice note ready" : "Record a voice note"}</strong>
+              <small>{recording ? "Speak naturally, then tap the square" : transcribing ? "Aava is checking every word with Whisper" : voiceNote ? `${formatTime(recordingSeconds)} · Transcript ready to edit below` : "Speak in Hindi, English or your own mix"}</small>
             </div>
             <div className="audio-wave" aria-hidden="true">{Array.from({ length: 16 }).map((_, index) => <i key={index} />)}</div>
             <span className="voice-time">{formatTime(recordingSeconds)}</span>
           </div>
           {voiceUrl && <div className="voice-playback"><audio controls src={voiceUrl}>Your browser does not support audio playback.</audio><button onClick={removeVoice}>Remove</button></div>}
 
-          <div className="story-divider"><span>OR TYPE IT</span></div>
-          <label className="story-field">
-            <span>What should Aava know?</span>
+          <label className={recording ? "story-field transcript-field is-live" : "story-field transcript-field"}>
+            <span>Editable transcript</span>
+            <b className={recording && liveCaptionStatus === "live" ? "transcript-status live" : "transcript-status"} aria-live="polite"><i />{transcriptStatus}</b>
             <textarea
               value={description}
               onChange={(event) => setDescription(event.target.value.slice(0, 4_000))}
               rows={7}
-              placeholder="For example: Banarasi silk saree, bought directly from the weaver. Includes blouse piece. Good for weddings and festivals. My cost was ₹1,350…"
+              readOnly={recording || transcribing}
+              placeholder={recording ? "Start speaking—your words will appear here…" : "Record above or type here. For example: Banarasi silk saree, bought directly from the weaver. Includes blouse piece. Good for weddings and festivals…"}
             />
             <small>{description.length} / 4,000</small>
           </label>
@@ -353,7 +469,7 @@ export default function CaptureProductPage() {
 
           {error && <p className="capture-error" role="alert"><span>!</span>{error}</p>}
           <button className="capture-submit" onClick={submitProduct} disabled={!canSubmit}>
-            <span>{submitting ? "UPLOADING YOUR PRODUCT" : "LET AAVA CREATE THE LISTING"}</span>
+            <span>{submitting ? "UPLOADING YOUR PRODUCT" : transcribing ? "FINISHING YOUR TRANSCRIPT" : "LET AAVA ANALYSE THE PRODUCT"}</span>
             <i>{submitting ? <b className="submit-spinner" /> : "→"}</i>
           </button>
           <p className="capture-private"><span>◇</span> Private until you review and publish</p>
