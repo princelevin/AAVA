@@ -2,7 +2,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ProductAnalysis } from "@/lib/ai/product";
 import type { CompleteListingContent, PricingOptions } from "@/lib/openai/aava";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
 
 export const AAVA_TABLES = {
   products: "products",
@@ -64,10 +63,6 @@ export function asTextAssets(value: unknown): Partial<AavaTextAssets> {
 export function businessIdFromRequest(request?: Request) {
   const supplied = request?.headers.get("x-aava-business-id")?.trim();
   return supplied && /^[a-zA-Z0-9_-]{1,80}$/.test(supplied) ? supplied : "demo";
-}
-
-export async function createAavaClient(): Promise<SupabaseClient> {
-  return createAdminClient() ?? await createClient();
 }
 
 export function requireAavaAdmin() {
