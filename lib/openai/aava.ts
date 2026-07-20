@@ -27,6 +27,8 @@ export type AavaRequestContext = {
 
 export type ProductKnowledge = ProductAnalysis | Record<string, unknown>;
 
+export type ProductImageVariant = "catalog" | "lifestyle" | "campaign";
+
 export type SearchableProduct = {
   id: string;
   title: string;
@@ -146,6 +148,64 @@ const listingCopySchema = z.object({
 });
 
 export type ListingCopy = z.infer<typeof listingCopySchema>;
+
+const completeListingContentSchema = z.object({
+  language: z.string(),
+  title: z.string().min(3).max(120),
+  short_description: z.string().min(20).max(240),
+  long_description: z.string().min(80).max(2_500),
+  highlights: z.array(z.string()).min(3).max(8),
+  instagram_captions: z.array(z.object({
+    angle: z.enum(["product_details", "storytelling", "sales"]),
+    caption: z.string().min(40).max(2_200),
+    hashtags: z.array(z.string().regex(/^#[\p{L}\p{N}_]+$/u)).min(3).max(15),
+  })).length(3),
+  image_alt_texts: z.object({
+    catalog: z.string().min(10).max(240),
+    lifestyle: z.string().min(10).max(240),
+    campaign: z.string().min(10).max(240),
+  }),
+});
+
+export type CompleteListingContent = z.infer<typeof completeListingContentSchema>;
+
+const completeListingContentJsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    language: { type: "string" },
+    title: { type: "string" },
+    short_description: { type: "string" },
+    long_description: { type: "string" },
+    highlights: { type: "array", items: { type: "string" }, minItems: 3, maxItems: 8 },
+    instagram_captions: {
+      type: "array",
+      minItems: 3,
+      maxItems: 3,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          angle: { type: "string", enum: ["product_details", "storytelling", "sales"] },
+          caption: { type: "string" },
+          hashtags: { type: "array", items: { type: "string", pattern: "^#[A-Za-z0-9_]+$" }, minItems: 3, maxItems: 15 },
+        },
+        required: ["angle", "caption", "hashtags"],
+      },
+    },
+    image_alt_texts: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        catalog: { type: "string" },
+        lifestyle: { type: "string" },
+        campaign: { type: "string" },
+      },
+      required: ["catalog", "lifestyle", "campaign"],
+    },
+  },
+  required: ["language", "title", "short_description", "long_description", "highlights", "instagram_captions", "image_alt_texts"],
+} as const;
 
 const listingCopyJsonSchema = {
   type: "object",
@@ -521,6 +581,93 @@ export async function writeListingCopy(options: {
   return { copy, model: openAIModels.text };
 }
 
+export async function writeCompleteListingContent(options: {
+  product: ProductKnowledge;
+  price?: number;
+  language?: string;
+  tone?: string;
+  context?: AavaRequestContext;
+}) {
+  const content = await structuredResponse({
+    name: "aava_complete_listing_content",
+    description: "A complete, factual fashion listing and three Instagram caption angles",
+    schema: completeListingContentJsonSchema,
+    validator: completeListingContentSchema,
+    context: options.context,
+    prompt: [
+      "Write complete ecommerce and Instagram content for this Indian fashion product.",
+      "Stay strictly grounded in the supplied product understanding. Never invent fabric composition, artisan or regional origin, certifications, dimensions, included pieces, availability, discounts, scarcity, or care claims.",
+      "Write a concise title, a scannable short description, and a detailed long description. Then write exactly three distinct Instagram captions: product_details, storytelling, and sales.",
+      "The sales caption should invite an enquiry without invented urgency or guarantees. Hashtags must be relevant and must each begin with #.",
+      `Language: ${options.language ?? "Indian English"}`,
+      `Tone: ${options.tone ?? "premium, warm, specific and easy to understand"}`,
+      options.price === undefined ? "Price: not supplied" : `Price: INR ${options.price}`,
+      `Product understanding: ${compactJson(options.product, 40_000)}`,
+    ].join("\n\n"),
+  });
+
+  const angles = new Set(content.instagram_captions.map((caption) => caption.angle));
+  if (angles.size !== 3) throw new Error("OpenAI returned duplicate Instagram caption angles");
+
+  return { content, model: openAIModels.text };
+}
+
+export async function generateProductImageVariant(options: {
+  product: ProductKnowledge;
+  variant: ProductImageVariant;
+  quality?: "standard" | "hd";
+  context?: AavaRequestContext;
+}) {
+  const directions: Record<ProductImageVariant, string[]> = {
+    catalog: [
+      "Create a clean premium ecommerce catalog photograph.",
+      "Show the complete garment clearly in a neat flat-lay, hanger, or mannequin presentation, whichever best preserves its construction. Do not use a person.",
+      "Use a seamless warm ivory or very light neutral background, soft even studio lighting, accurate color, and minimal shadows.",
+    ],
+    lifestyle: [
+      "Create an aspirational but believable lifestyle photograph centered on the product.",
+      "Show the garment worn naturally by one adult model in an elegant setting that fits the verified occasion, while keeping the garment fully visible and dominant.",
+      "Use natural editorial lighting and a restrained environment. Do not add accessories that obscure the garment.",
+    ],
+    campaign: [
+      "Create a striking high-fashion campaign photograph centered on the product.",
+      "Use a dramatic editorial composition, deep navy or plum atmosphere, restrained warm-gold accents, and cinematic lighting while keeping the garment readable.",
+      "The result should feel premium and art-directed, but must not alter or obscure product-defining details.",
+    ],
+  };
+
+  const prompt = [
+    "Generate a photorealistic vertical image of this exact Indian fashion product.",
+    "Preserve the described garment category, silhouette, primary and secondary colors, border, pattern, weave appearance, embroidery, embellishments, drape, and included pieces. Omit uncertain details instead of inventing them.",
+    ...directions[options.variant],
+    "Show only one product look. Do not add text, logos, watermarks, price labels, extra garments, or misleading product details.",
+    `Product understanding: ${compactJson(options.product, 2_800)}`,
+  ].join("\n\n").slice(0, 4_000);
+
+  const result = await getOpenAI().images.generate({
+    model: openAIModels.image,
+    prompt,
+    size: "1024x1792",
+    quality: options.quality ?? "hd",
+    style: options.variant === "campaign" ? "vivid" : "natural",
+    response_format: "b64_json",
+    n: 1,
+    user: options.context?.safetyIdentifier ?? "aava-server",
+  });
+
+  const image = result.data?.[0];
+  if (!image?.b64_json) throw new Error(`The image model returned no ${options.variant} image data`);
+
+  return {
+    variant: options.variant,
+    base64: image.b64_json,
+    dataUrl: `data:image/png;base64,${image.b64_json}`,
+    prompt,
+    revisedPrompt: image.revised_prompt ?? null,
+    model: openAIModels.image,
+  };
+}
+
 export async function generateListingImage(options: {
   product: ProductKnowledge;
   listingPrompt?: string;
@@ -528,35 +675,23 @@ export async function generateListingImage(options: {
   quality?: "standard" | "hd";
   context?: AavaRequestContext;
 }) {
-  const prompt = [
-    "Create premium, photorealistic catalog photography for this exact Indian fashion product.",
-    "Show one garment only, without a model, face, hands, text, logo or watermark.",
-    "Use an elegant deep navy studio, restrained warm-gold accents, soft directional lighting and a clean ecommerce composition.",
-    "Do not invent or alter the product's color, border, print, embroidery, texture, included pieces or silhouette.",
-    "Important: DALL-E 3 receives only this written description, not the original product photo. Prefer omission over inventing an uncertain detail.",
-    `Product description: ${compactJson(options.product, 2_500)}`,
-    options.listingPrompt ? `Additional art direction: ${options.listingPrompt}` : "",
-  ].filter(Boolean).join("\n\n").slice(0, 4_000);
-
-  const result = await getOpenAI().images.generate({
-    model: openAIModels.image,
-    prompt,
-    size: options.size ?? "1024x1792",
-    quality: options.quality ?? "hd",
-    style: "natural",
-    response_format: "b64_json",
-    n: 1,
-    user: options.context?.safetyIdentifier ?? "aava-server",
+  if (options.size && options.size !== "1024x1792") {
+    throw new Error("Aava product catalog generation currently uses a vertical 1024x1792 canvas");
+  }
+  const result = await generateProductImageVariant({
+    product: {
+      ...options.product,
+      ...(options.listingPrompt ? { additional_art_direction: options.listingPrompt } : {}),
+    },
+    variant: "catalog",
+    quality: options.quality,
+    context: options.context,
   });
-
-  const image = result.data?.[0];
-  if (!image?.b64_json) throw new Error("The image model returned no image data");
-
   return {
-    base64: image.b64_json,
-    dataUrl: `data:image/png;base64,${image.b64_json}`,
-    revisedPrompt: image.revised_prompt ?? null,
-    model: openAIModels.image,
+    base64: result.base64,
+    dataUrl: result.dataUrl,
+    revisedPrompt: result.revisedPrompt,
+    model: result.model,
   };
 }
 

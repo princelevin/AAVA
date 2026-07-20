@@ -61,6 +61,7 @@ The app runs at `http://localhost:3000`.
 - `GET /api/products/intake?jobId=...` — returns the authenticated merchant's analysis-job status.
 - `POST /api/products/:productId/analysis` — downloads the merchant's stored photos, creates a new deep-understanding version, and updates the product's current AI snapshot.
 - `POST /api/products/:productId/pricing-options` — combines the current approved-or-pending understanding with a `budget`, `mid`, or `premium` position and returns three saved pricing strategies.
+- `POST /api/products/:productId/generate-assets` — generates catalog, lifestyle, and campaign images, checks each against the originals, and saves complete listing and Instagram copy for review.
 - `POST /api/ai/transcribe` — converts a recorded voice note to text with Whisper.
 - `POST /api/ai/analyze` — sends up to six photos plus seller context to the Responses API and returns a strict product schema.
 - `POST /api/ai/generate-image` — creates a vertical catalog image and stores it in Supabase Storage when configured.
@@ -100,6 +101,21 @@ curl -X POST http://localhost:3000/api/products/PRODUCT_UUID/pricing-options \
 ```
 
 The response contains exactly three increasing strategies: `fast_moving`, `balanced`, and `higher_margin`. The complete result is also stored as a pending `product_price_versions` version so it can enter the merchant review flow. These options use product attributes and merchant inputs; they do not claim to be live market research.
+
+### Complete image and content generation
+
+Once the product has a completed, non-rejected analysis, generate the complete asset set with an optional language, tone, image quality, and fidelity threshold:
+
+```bash
+curl -X POST http://localhost:3000/api/products/PRODUCT_UUID/generate-assets \
+  -b supabase-session-cookies.txt \
+  -H 'Content-Type: application/json' \
+  -d '{"language":"en-IN","tone":"premium and warm","quality":"hd","fidelityThreshold":0.82}'
+```
+
+The route returns signed URLs for the clean catalog, lifestyle, and campaign images. Every image includes a `passed` or `flagged` fidelity status, score, and structured comparison report. It also returns a title, short and long descriptions, highlights, three Instagram caption angles, hashtags, and image alt text. Images and copy are stored with `pending` review status.
+
+Because `dall-e-3` accepts a written prompt rather than the original product photos, fidelity is checked after generation with the vision model. Treat flagged images as unsuitable for automatic publishing and send them through merchant review.
 
 All OpenAI operations are centralized in `lib/openai/aava.ts`. It exposes typed helpers for product analysis, pricing, listing copy, catalog image generation, generated-image fidelity checks, Whisper transcription, and natural-language product search. Keep this module in server code only.
 
