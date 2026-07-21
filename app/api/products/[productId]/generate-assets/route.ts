@@ -18,12 +18,25 @@ function apiError(message: string, status: number) { return NextResponse.json({ 
 function decodeBase64(value: string) { return Uint8Array.from(atob(value), (character) => character.charCodeAt(0)); }
 
 export async function POST(request: Request, context: { params: Promise<{ productId: string }> }) {
+  let productId = "";
+  let body: z.infer<typeof requestSchema>;
+  try {
+    [{ productId }, body] = await Promise.all([
+      context.params.then((params) => paramsSchema.parse(params)),
+      request.json().catch(() => ({})).then((value) => requestSchema.parse(value)),
+    ]);
+  } catch (error) {
+    if (error instanceof z.ZodError) return apiError("Use a valid product ID and generation options.", 400);
+    throw error;
+  }
+
   const supabase = requireAavaAdmin();
   const uploadedPaths: string[] = [];
   let insertedImageIds: string[] = [];
   let taskId: string | undefined;
+  let productOwned = false;
+  let retryTruth: ReturnType<typeof asTruthRecord> | undefined;
   try {
-    const [{ productId }, body] = await Promise.all([context.params.then((params) => paramsSchema.parse(params)), request.json().catch(() => ({})).then((value) => requestSchema.parse(value))]);
     const businessId = await requireBusinessId(request);
     if (!process.env.OPENAI_API_KEY) return apiError("AI asset generation is not configured.", 503);
     const [{ data: product, error: productError }, { data: originalRows, error: imageError }] = await Promise.all([
@@ -33,16 +46,36 @@ export async function POST(request: Request, context: { params: Promise<{ produc
     if (productError) throw productError;
     if (imageError) throw imageError;
     if (!product) return apiError("Product not found.", 404);
+    productOwned = true;
     const truth = asTruthRecord(product.truth_record);
+    retryTruth = truth;
     if (!truth.analysis || truth.analysis_status !== "completed") return apiError("Complete product analysis before generating images and content.", 409);
     if (!truth.pricing) return apiError("Choose pricing before generating the complete asset set.", 409);
     if (!originalRows?.length) return apiError("This product has no original photos.", 409);
 
-    const { data: task, error: taskError } = await supabase.from(AAVA_TABLES.tasks).insert({ product_id: productId, task_type: "asset_generation", status: "running", result: { business_id: businessId, variants } }).select("id").single();
+    const { data: task, error: taskError } = await supabase.from(AAVA_TABLES.tasks).insert({
+      product_id: productId,
+      task_type: "asset_generation",
+      status: "running",
+      result: { business_id: businessId, variants, requested_visual_style: body.visualStyle },
+    }).select("id").single();
     if (taskError) throw taskError;
     taskId = task.id;
     const startedAt = Date.now();
-    await supabase.from(AAVA_TABLES.products).update({ status: "generating" }).eq("id", productId);
+    retryTruth = {
+      ...truth,
+      generation: {
+        ...(truth.generation ?? {}),
+        status: "running",
+        requested_visual_style: body.visualStyle,
+        started_at: new Date().toISOString(),
+        error: null,
+      },
+    };
+    await supabase.from(AAVA_TABLES.products).update({
+      status: "generating",
+      truth_record: retryTruth,
+    }).eq("id", productId);
     const originalPhotos: BinaryImage[] = await Promise.all(originalRows.map(async (row) => {
       const path = storagePathFromPublicUrl(row.url, AAVA_BUCKETS.originals);
       const { data, error } = await supabase.storage.from(AAVA_BUCKETS.originals).download(path);
@@ -143,6 +176,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
       truth_record: {
         ...truth,
         generation: {
+          status: "completed",
           created_at: createdAt,
           text_model: textModel,
           image_model: generated[0]?.model,
@@ -177,8 +211,25 @@ export async function POST(request: Request, context: { params: Promise<{ produc
     if (isAuthenticationError(error)) return apiError("Sign in to generate product assets.", 401);
     if (uploadedPaths.length) await supabase.storage.from(AAVA_BUCKETS.generated).remove(uploadedPaths);
     if (insertedImageIds.length) await supabase.from(AAVA_TABLES.images).delete().in("id", insertedImageIds);
-    if (taskId) await supabase.from(AAVA_TABLES.tasks).update({ status: "failed", error: safeTaskError(error) }).eq("id", taskId);
-    if (error instanceof z.ZodError) return apiError("Use a valid product ID and generation options.", 400);
+    const taskError = safeTaskError(error);
+    if (taskId) await supabase.from(AAVA_TABLES.tasks).update({ status: "failed", error: taskError }).eq("id", taskId);
+    if (productOwned) {
+      await supabase.from(AAVA_TABLES.products).update({
+        status: "pricing",
+        ...(retryTruth ? {
+          truth_record: {
+            ...retryTruth,
+            generation: {
+              ...(retryTruth.generation ?? {}),
+              status: "failed",
+              error: taskError,
+              failed_at: new Date().toISOString(),
+            },
+          },
+        } : {}),
+      }).eq("id", productId);
+    }
+    if (error instanceof z.ZodError) return apiError("Aava's photography direction was too detailed to use safely. Your photos and selected style are saved—tap Continue to retry.", 502);
     return apiError("Aava could not generate the complete asset set.", 502);
   }
 }

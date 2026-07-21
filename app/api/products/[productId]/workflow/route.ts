@@ -63,6 +63,12 @@ export async function GET(request: Request, context: { params: Promise<{ product
         recommended_price: pricing.recommended_price, rationale: pricing.positioning_rationale, confidence: pricing.confidence,
         market_inputs: { options: pricing.options, recommended_strategy: pricing.recommended_strategy, assumptions: pricing.assumptions, missing_inputs: pricing.missing_inputs }, review_status: reviewStatus("pricing", product.id),
       } : null,
+      generation: {
+        status: generation.status ?? null,
+        requestedVisualStyle: generation.requested_visual_style ?? null,
+        resolvedVisualStyle: generation.resolved_visual_style ?? null,
+        error: generation.error ?? null,
+      },
       listing: generated.length > 0 && textAssets.title ? {
         id: product.id, language: textAssets.language ?? "en-IN", title: textAssets.title, short_description: textAssets.short_description ?? null,
         description: textAssets.long_description ?? "", short_caption: textAssets.short_caption ?? null, instagram_captions: textAssets.instagram_captions ?? [],

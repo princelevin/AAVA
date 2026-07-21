@@ -232,6 +232,10 @@ test("creates professional listing images from the merchant's real product photo
   assert.match(source, /visualStyle: z\.enum\(\["auto", \.\.\.visualStyles\]\)/);
   assert.match(source, /"vintage", "modern", "elegant", "minimal", "festive", "editorial"/);
   assert.match(source, /requested_visual_style/);
+  assert.match(source, /normalizeDirectionText/);
+  assert.match(source, /requested_visual_style: body\.visualStyle/);
+  assert.match(source, /status: "pricing"/);
+  assert.match(source, /requestedVisualStyle/);
   assert.match(source, /generationAttempts = 2/);
   assert.match(source, /This must not look like a filtered, sharpened or background-blurred phone photo/);
 });

@@ -34,15 +34,28 @@ export const visualStyles = ["vintage", "modern", "elegant", "minimal", "festive
 export type ProductVisualStyle = (typeof visualStyles)[number];
 export type RequestedVisualStyle = ProductVisualStyle | "auto";
 
+function normalizeDirectionText(value: string, maximumCharacters: number) {
+  const compact = value.replace(/\s+/g, " ").trim();
+  if (compact.length <= maximumCharacters) return compact;
+  const candidate = compact.slice(0, maximumCharacters - 1);
+  const boundary = Math.max(candidate.lastIndexOf(". "), candidate.lastIndexOf("; "), candidate.lastIndexOf(", "), candidate.lastIndexOf(" "));
+  const shortened = boundary >= Math.floor(maximumCharacters * 0.7) ? candidate.slice(0, boundary) : candidate;
+  return `${shortened.trimEnd()}…`;
+}
+
+function conciseDirectionText(minimumCharacters: number, maximumCharacters: number) {
+  return z.string().trim().min(minimumCharacters).transform((value) => normalizeDirectionText(value, maximumCharacters));
+}
+
 const visualDirectionSchema = z.object({
   style: z.enum(visualStyles),
-  reason: z.string().min(20).max(300),
-  art_direction: z.string().min(30).max(500),
-  lighting: z.string().min(15).max(240),
-  background: z.string().min(15).max(240),
-  composition: z.string().min(15).max(240),
-  styling: z.string().min(15).max(240),
-  avoid: z.array(z.string()).min(2).max(10),
+  reason: conciseDirectionText(20, 300),
+  art_direction: conciseDirectionText(30, 500),
+  lighting: conciseDirectionText(15, 240),
+  background: conciseDirectionText(15, 240),
+  composition: conciseDirectionText(15, 240),
+  styling: conciseDirectionText(15, 240),
+  avoid: z.array(conciseDirectionText(2, 160)).min(2).max(10),
 });
 
 export type ProductVisualDirection = z.infer<typeof visualDirectionSchema>;
@@ -459,6 +472,7 @@ export async function resolveProductVisualDirection(options: {
         : `The merchant selected ${requestedStyle}. Keep that exact style, but tailor it to this specific garment.`,
       "The direction must produce a genuinely new professional fashion photograph—not a filter applied to the merchant's phone photo.",
       "Plan a clean set, professional lighting, believable material texture, deliberate composition and restrained styling. The garment is the hero.",
+      "Keep reason under 260 characters, art_direction under 450 characters, and each of lighting, background, composition and styling under 200 characters. Be concise rather than repetitive.",
       "Never change product identity: category, silhouette, colors, border, motifs, print placement, weave, embroidery, embellishments, included pieces or proportions.",
       "List distracting merchant-photo elements to avoid, such as bedsheets, household clutter, hangers, hands, harsh flash, blur, noise, compression artifacts and accidental creases.",
       `Product understanding: ${compactJson(options.product, 20_000)}`,

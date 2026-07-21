@@ -88,6 +88,7 @@ type WorkflowData = {
   product: { id: string; title: string; category?: string | null; fabric?: string | null; color?: string | null; work?: string | null; occasions?: string[]; status: string; sku?: string | null; ai_confidence?: number | null };
   analysis: Analysis | null;
   pricing: Pricing | null;
+  generation: { status?: string | null; requestedVisualStyle?: VisualStyle | null; resolvedVisualStyle?: string | null; error?: string | null };
   listing: Listing | null;
   originals: MediaAsset[];
   generatedImages: MediaAsset[];
@@ -185,6 +186,8 @@ export default function ProductWorkflowPage() {
     const result = await response.json() as WorkflowData & { error?: string };
     if (!response.ok || !result.product) throw new Error(result.error ?? "Aava could not load this workflow.");
     setWorkflow(result);
+    const savedVisualStyle = result.generation?.requestedVisualStyle;
+    if (savedVisualStyle && visualStyleOptions.some((option) => option.value === savedVisualStyle)) setVisualStyle(savedVisualStyle);
     setDecisions((current) => ({ ...persistedDecisions(result), ...current }));
     if (setNextPhase) {
       if (result.ingestionJob?.status === "failed" || result.analysis?.status === "failed") {
