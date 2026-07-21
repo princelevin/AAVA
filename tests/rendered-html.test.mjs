@@ -302,6 +302,10 @@ test("prepares an approval-gated vertical product Reel for merchant-controlled s
   assert.match(source, /videos\.downloadContent/);
   assert.match(source, /size: "720x1280"/);
   assert.match(source, /seconds: "8"/);
+  assert.match(source, /const VIDEO_FRAME_WIDTH = 720/);
+  assert.match(source, /const VIDEO_FRAME_HEIGHT = 1280/);
+  assert.match(source, /Math\.min\(VIDEO_FRAME_WIDTH \/ source\.width, VIDEO_FRAME_HEIGHT \/ source\.height\)/);
+  assert.match(source, /jpeg\.encode\(\{ data: output, width: VIDEO_FRAME_WIDTH, height: VIDEO_FRAME_HEIGHT \}, 92\)/);
   assert.match(source, /merchant_decision !== "approved"/);
   assert.match(source, /soft solo felt-piano instrumental/);
   assert.match(source, /Absolutely no visible text of any kind/);

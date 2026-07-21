@@ -6,6 +6,7 @@
  */
 
 import { toFile } from "openai";
+import jpeg from "jpeg-js";
 import { z } from "zod";
 import { merchantLanguages, type MerchantLanguage } from "@/lib/language";
 import { getOpenAI, openAIModels } from "@/lib/openai";
@@ -21,6 +22,44 @@ export type BinaryImage = {
 };
 
 export type ImageSource = string | File | BinaryImage;
+
+const VIDEO_FRAME_WIDTH = 720;
+const VIDEO_FRAME_HEIGHT = 1280;
+
+function fitJpegToVideoFrame(bytes: Uint8Array) {
+  const source = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 128 });
+  if (!source.width || !source.height) throw new Error("The Reel source photo could not be prepared.");
+  if (source.width === VIDEO_FRAME_WIDTH && source.height === VIDEO_FRAME_HEIGHT) return bytes;
+
+  const scale = Math.min(VIDEO_FRAME_WIDTH / source.width, VIDEO_FRAME_HEIGHT / source.height);
+  const fittedWidth = Math.max(1, Math.round(source.width * scale));
+  const fittedHeight = Math.max(1, Math.round(source.height * scale));
+  const offsetX = Math.floor((VIDEO_FRAME_WIDTH - fittedWidth) / 2);
+  const offsetY = Math.floor((VIDEO_FRAME_HEIGHT - fittedHeight) / 2);
+  const output = new Uint8Array(VIDEO_FRAME_WIDTH * VIDEO_FRAME_HEIGHT * 4);
+
+  for (let index = 0; index < output.length; index += 4) {
+    output[index] = 244;
+    output[index + 1] = 238;
+    output[index + 2] = 228;
+    output[index + 3] = 255;
+  }
+
+  for (let y = 0; y < fittedHeight; y += 1) {
+    const sourceY = Math.min(source.height - 1, Math.max(0, Math.floor((y + 0.5) / scale)));
+    for (let x = 0; x < fittedWidth; x += 1) {
+      const sourceX = Math.min(source.width - 1, Math.max(0, Math.floor((x + 0.5) / scale)));
+      const sourceIndex = (sourceY * source.width + sourceX) * 4;
+      const outputIndex = ((y + offsetY) * VIDEO_FRAME_WIDTH + x + offsetX) * 4;
+      output[outputIndex] = source.data[sourceIndex];
+      output[outputIndex + 1] = source.data[sourceIndex + 1];
+      output[outputIndex + 2] = source.data[sourceIndex + 2];
+      output[outputIndex + 3] = 255;
+    }
+  }
+
+  return new Uint8Array(jpeg.encode({ data: output, width: VIDEO_FRAME_WIDTH, height: VIDEO_FRAME_HEIGHT }, 92).data);
+}
 
 function normalizeImageMimeType(value: string | null | undefined): BinaryImage["mimeType"] {
   const mimeType = value?.split(";", 1)[0]?.trim().toLowerCase();
@@ -851,6 +890,7 @@ export async function createProductVideoReferenceFrame(options: {
     bytes = approvedImage.bytes;
     mimeType = approvedImage.mimeType;
   }
+  if (mimeType === "image/jpeg") bytes = fitJpegToVideoFrame(bytes);
   const sourceKind = options.sourceKind ?? "approved_catalog";
   const prompt = sourceKind === "merchant_original"
     ? "Reuse the merchant's original product photo without a generative image edit so the authentic colors, zari, border, pallu, motifs and weave remain the video source of truth."
