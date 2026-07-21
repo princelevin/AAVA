@@ -1071,9 +1071,10 @@ button.customer-product-card{width:100%;padding:0;border:0;background:transparen
 .storefront-product-detail-image>.aava-demo-product-media{width:min(100%,512px);margin:0 auto}
 
 /* Lift the complete storefront card without moving or zooming its product image. */
-.customer-product-card{border-radius:6px;transition:transform .24s ease,box-shadow .24s ease}
+.customer-product-card{border-radius:6px;transition:transform .34s cubic-bezier(.22,1,.36,1),box-shadow .34s cubic-bezier(.22,1,.36,1)}
 @media (hover:hover) and (pointer:fine){
-  .customer-product-card:hover{transform:translateY(-10px);box-shadow:0 20px 48px rgba(0,0,0,.34),0 0 0 1px rgba(215,182,109,.12)}
+  .customer-product-card{will-change:transform}
+  .customer-product-card:hover{transform:translateY(-8px);box-shadow:0 18px 44px rgba(0,0,0,.32),0 0 0 1px rgba(215,182,109,.12)}
 }
 .customer-product-card:focus-visible{outline:1px solid #d7b66d;outline-offset:6px;transform:translateY(-6px)}
 @media (prefers-reduced-motion:reduce){.customer-product-card{transition:none}}

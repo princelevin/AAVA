@@ -110,7 +110,8 @@ test("keeps product imagery proportional and removes placeholder dashboard contr
   assert.match(css, /\.customer-product-card:hover \.customer-product-image > img \{ transform: none; \}/);
   assert.doesNotMatch(css, /\.customer-product-card:hover \.customer-product-image img/);
   assert.match(css, /@media \(hover:hover\) and \(pointer:fine\)/);
-  assert.match(css, /\.customer-product-card:hover\{transform:translateY\(-10px\);box-shadow:/);
+  assert.match(css, /transition:transform \.34s cubic-bezier\(\.22,1,\.36,1\)/);
+  assert.match(css, /\.customer-product-card:hover\{transform:translateY\(-8px\);box-shadow:/);
   assert.match(css, /\.customer-product-card:focus-visible/);
   assert.match(css, /\.catalog-image \{ position: relative; aspect-ratio: 1 \/ 2; overflow: hidden;/);
   assert.match(css, /\.catalog-sprite \{ position: absolute; top: -2%; width: auto; max-width: none; height: 104%; \}/);
