@@ -467,7 +467,7 @@ function QuestionsView({ positioning, setPositioning, visualStyle, setVisualStyl
           <div className="visual-style-options">
             {visualStyleOptions.map((option) => <button type="button" key={option.value} className={visualStyle === option.value ? "selected" : ""} onClick={() => setVisualStyle(option.value)}><strong>{option.label}</strong><small>{option.detail}</small><i>{visualStyle === option.value ? "✓" : ""}</i>{option.value === "auto" && <b>RECOMMENDED</b>}</button>)}
           </div>
-          <p className="visual-style-note">Auto uses the product profile: for example, elegant for silk sarees, modern for casual kurtas, and festive for embellished occasionwear.</p>
+          <p className="visual-style-note">Every option keeps Aava&apos;s warm studio and signature mannequin. Your choice changes only the lighting mood and subtle props; Auto chooses those accents from the product profile.</p>
         </div>
       </div>
       {error && <p className="capture-error" role="alert"><span>!</span>{error}</p>}

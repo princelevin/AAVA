@@ -179,11 +179,13 @@ test("accepts browser recorder MIME types that include codec parameters", async 
   assert.match(source, /audio\/webm;codecs=opus/);
 });
 
-test("keeps product imagery proportional and removes placeholder dashboard controls", async () => {
+test("uses the Maanvi house ratio for product cards and removes placeholder dashboard controls", async () => {
   const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
   const dashboard = await readFile(new URL("../components/merchant-dashboard.tsx", import.meta.url), "utf8");
-  assert.match(css, /Product media keeps its source ratio/);
-  assert.match(css, /\.customer-product-image > img \{\s*width: 100%;\s*height: auto;\s*object-fit: contain;/);
+  assert.match(css, /Maanvi house catalog uses one tall 1:2 frame/);
+  assert.match(css, /\.dashboard-product-media,\s*\.customer-product-image \{[\s\S]*?aspect-ratio: 1 \/ 2;/);
+  assert.match(css, /\.dashboard-product-media > \.pending-card-image \{ object-fit: contain;/);
+  assert.match(css, /\.dashboard-product-skeleton > span \{ aspect-ratio: 1 \/ 2;/);
   assert.match(css, /\.customer-product-card:hover \.customer-product-image > img \{ transform: none; \}/);
   assert.doesNotMatch(css, /\.customer-product-card:hover \.customer-product-image img/);
   assert.match(css, /@media \(hover:hover\) and \(pointer:fine\)/);
@@ -240,6 +242,20 @@ test("creates professional listing images from the merchant's real product photo
   assert.match(source, /setCostPrice\(String\(result\.product\.costPrice\)\)/);
   assert.match(source, /generationAttempts = 2/);
   assert.match(source, /This must not look like a filtered, sharpened or background-blurred phone photo/);
+  assert.match(source, /styleReference/);
+  assert.match(source, /demo\/maanvi-catalog-triptych\.png/);
+  assert.match(source, /Aava house-studio reference/);
+  assert.match(source, /headless beige canvas dress-form mannequin/);
+  assert.match(source, /warm textured beige plaster wall/);
+  assert.match(source, /Do not show a person, face, limbs, skin, hanger, clothing rack or flat-lay/);
+});
+
+test("renders editable controls in the light theme instead of retaining dark fields", async () => {
+  const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.match(css, /Native controls must inherit the active light palette/);
+  assert.match(css, /\[data-theme="light"\] :is\([\s\S]*?textarea,[\s\S]*?select[\s\S]*?background-color: #fffdf8 !important;/);
+  assert.match(css, /-webkit-text-fill-color: #211d30/);
+  assert.match(css, /select option \{ background: #fffdf8; color: #211d30; \}/);
 });
 
 test("prepares an approval-gated vertical product Reel for merchant-controlled sharing", async () => {

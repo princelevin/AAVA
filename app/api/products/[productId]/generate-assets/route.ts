@@ -14,6 +14,7 @@ const requestSchema = z.object({
   visualStyle: z.enum(["auto", ...visualStyles]).default("auto"),
 });
 const variants: ProductImageVariant[] = ["catalog", "lifestyle", "campaign"];
+const houseStudioReferencePath = "demo/maanvi-catalog-triptych.png";
 function apiError(message: string, status: number) { return NextResponse.json({ error: message }, { status }); }
 function decodeBase64(value: string) { return Uint8Array.from(atob(value), (character) => character.charCodeAt(0)); }
 
@@ -82,6 +83,11 @@ export async function POST(request: Request, context: { params: Promise<{ produc
       if (error) throw error;
       return { bytes: new Uint8Array(await data.arrayBuffer()), mimeType: mimeTypeFromPath(path) };
     }));
+    const { data: houseStudioBlob, error: houseStudioError } = await supabase.storage.from(AAVA_BUCKETS.generated).download(houseStudioReferencePath);
+    if (houseStudioError) console.warn("Aava house-studio reference could not be downloaded; the fixed studio prompt will be used.", houseStudioError);
+    const houseStudioReference: BinaryImage | undefined = houseStudioBlob
+      ? { bytes: new Uint8Array(await houseStudioBlob.arrayBuffer()), mimeType: "image/png" }
+      : undefined;
     const safetyIdentifier = `aava-${businessId}`;
     const [{ content, model: textModel }, { direction, requestedStyle, model: directionModel }] = await Promise.all([
       writeCompleteListingContent({ product: truth.analysis, price: Number(product.selling_price), language: body.language, tone: body.tone, context: { safetyIdentifier } }),
@@ -92,6 +98,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
         product: truth.analysis!,
         variant,
         originalPhotos,
+        styleReference: houseStudioReference,
         visualDirection: direction,
         quality: body.quality,
         context: { safetyIdentifier },
@@ -112,6 +119,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
           product: truth.analysis!,
           variant,
           originalPhotos,
+          styleReference: houseStudioReference,
           visualDirection: direction,
           correctionNotes: correctionNotes.length ? correctionNotes : ["Match the exact product identity and fine garment details more closely."],
           quality: body.quality,
@@ -149,6 +157,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
           prompt: image.prompt,
           revised_prompt: image.revisedPrompt,
           source_photo_count: image.sourcePhotoCount,
+          house_studio_reference: houseStudioReference ? houseStudioReferencePath : "prompt_fallback",
           generation_attempts: image.generationAttempts,
           visual_style: direction.style,
           visual_direction: direction,

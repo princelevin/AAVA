@@ -1,7 +1,5 @@
 "use client";
 
-/* eslint-disable @next/next/no-img-element */
-
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ProductMedia } from "@/components/product-media";
@@ -192,7 +190,7 @@ function ProductGrid({ products }: { products: DashboardProduct[] }) {
   return <div className="dashboard-product-grid">{products.map((product) => (
     <article className="dashboard-product-card" key={product.id}>
       <Link className="dashboard-product-media" href={`/products/${product.id}`} aria-label={`Open ${product.title}`}>
-        <ProductMedia src={product.imageUrl} alt={product.title} fallback={<div><span>आ</span><small>Image not added yet</small></div>} />
+        <ProductMedia className={product.status === "published" ? "catalog-card-image" : "pending-card-image"} src={product.imageUrl} alt={product.title} fallback={<div><span>आ</span><small>Image not added yet</small></div>} />
         <b className={product.status === "published" ? "published" : "progress"}>{titleCase(product.status)}</b>
       </Link>
       <div className="dashboard-product-copy"><div><h3>{product.title}</h3><p>{[product.fabric, product.color, titleCase(product.category)].filter(Boolean).join(" · ")}</p></div><strong>{money(product.price)}</strong></div>

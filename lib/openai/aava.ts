@@ -699,6 +699,7 @@ export async function generateProductImageVariant(options: {
   product: ProductKnowledge;
   variant: ProductImageVariant;
   originalPhotos?: ImageSource[];
+  styleReference?: ImageSource;
   visualDirection?: ProductVisualDirection;
   correctionNotes?: string[];
   quality?: "standard" | "hd";
@@ -706,19 +707,19 @@ export async function generateProductImageVariant(options: {
 }) {
   const directions: Record<ProductImageVariant, string[]> = {
     catalog: [
-      "Create a clean, premium ecommerce catalog photograph with the polish of a professional fashion studio.",
-      "Show the complete garment clearly on a high-quality mannequin or controlled flat-lay, whichever best preserves its construction. Do not use a person.",
-      "Use a seamless art-directed studio set, color-managed lighting, crisp edge definition, realistic fine fabric texture and soft controlled shadows.",
+      "Create the primary, straight-on full-length ecommerce catalog photograph.",
+      "Professionally drape the exact supplied garment on the Aava headless beige canvas dress-form mannequin. For a saree, show the full saree drape and readable pallu and border; for a kurta set or lehenga, dress the same mannequin correctly for that garment construction.",
+      "Keep the entire garment comfortably inside the vertical frame with an even warm studio exposure and a soft grounded shadow.",
     ],
     lifestyle: [
-      "Create an aspirational but believable professional lifestyle fashion photograph centered on the product.",
-      "Show the garment worn naturally by one adult Indian model in a carefully art-directed setting that fits the verified occasion, while keeping the garment fully visible and dominant.",
-      "Use photographer-quality naturalistic lighting, authentic drape and a restrained environment. Do not add accessories that obscure the garment.",
+      "Create a second professional full-length product photograph in the same Aava mannequin studio.",
+      "Keep the exact garment on the same headless beige canvas dress-form mannequin, using a subtle three-quarter camera angle and one or two restrained Indian craft props at the edge of frame.",
+      "The garment must remain fully visible and dominant. Do not use a human model or change the studio architecture.",
     ],
     campaign: [
-      "Create a striking, magazine-quality fashion campaign photograph centered on the product.",
-      "Use a deliberate editorial composition and cinematic professional lighting shaped by the selected visual direction while keeping the garment fully readable.",
-      "The result should feel premium and art-directed, but must not alter, hide or stylize away product-defining details.",
+      "Create a refined campaign variation in the same Aava mannequin studio, still showing the full product.",
+      "Keep the exact garment on the same headless beige canvas dress-form mannequin and use slightly more sculpted editorial light, while retaining the warm textured beige wall, understated floor and sparse props.",
+      "Do not use a human model, crop product-defining edges or turn the image into a fantasy set.",
     ],
   };
 
@@ -726,31 +727,38 @@ export async function generateProductImageVariant(options: {
     options.originalPhotos?.length
       ? `Use the ${options.originalPhotos.length} input photo${options.originalPhotos.length === 1 ? "" : "s"} strictly as visual identity references for the exact same Indian fashion product.`
       : "Generate a photorealistic vertical image of this exact Indian fashion product.",
+    options.styleReference
+      ? "The final input image is the Aava house-studio reference. Use it only for the headless beige canvas dress-form mannequin, dark wooden neck finial, warm textured beige plaster wall, understated neutral floor, sparse pottery or foliage, soft shadows and premium catalog composition. Never copy a garment, color, motif or border from that house reference."
+      : "Use the fixed Aava house studio: a headless beige canvas dress-form mannequin with a dark wooden neck finial, warm textured beige plaster wall, understated neutral floor, sparse pottery or foliage and soft premium catalog lighting.",
+    "The product photographs are authoritative for the merchandise; the Aava house reference is authoritative only for the mannequin, background, lighting and composition.",
     "Re-photograph the garment in a genuinely professional production: rebuild the set, lighting, camera work, styling and presentation from scratch. This must not look like a filtered, sharpened or background-blurred phone photo.",
     "Remove the merchant-photo environment completely, including bedsheets, household backgrounds, floors, hangers, hands, harsh phone flash, blur, digital noise, compression artifacts and accidental presentation creases.",
     "Preserve product identity exactly: garment category, silhouette, proportions, primary and secondary colors, border width and placement, motifs, print placement, weave appearance, embroidery, embellishments, drape and included pieces. Omit uncertain details instead of inventing them.",
     "Render physically believable fabric, stitching and surface texture with accurate color and commercial-grade sharpness. Keep the full garment comfortably inside frame; do not crop hems, borders, sleeves, dupattas or pallus.",
-    options.visualDirection ? `Selected art direction (${options.visualDirection.style}): ${compactJson(options.visualDirection, 2_000)}` : "Art direction: refined modern ecommerce studio.",
+    options.visualDirection ? `Selected mood (${options.visualDirection.style}): ${compactJson(options.visualDirection, 2_000)}. Apply this selection only through subtle lighting warmth, camera mood and sparse props. It must never replace the fixed Aava mannequin or warm neutral house studio.` : "Mood: refined professional ecommerce photography inside the fixed Aava house studio.",
     ...directions[options.variant],
-    "Show only one product look. Do not add text, logos, watermarks, price labels, extra garments, or misleading product details.",
+    "Show only one product look. Do not show a person, face, limbs, skin, hanger, clothing rack or flat-lay. Do not add text, logos, watermarks, price labels, extra garments, or misleading product details.",
     options.correctionNotes?.length ? `Mandatory corrections from the previous fidelity review: ${options.correctionNotes.join("; ")}` : "No previous correction notes.",
     `Product understanding: ${compactJson(options.product, 2_800)}`,
   ].join("\n\n").slice(0, 12_000);
 
   const quality = options.quality === "standard" ? "medium" : "high";
-  const references = options.originalPhotos?.slice(0, 6) ?? [];
+  const productReferences = options.originalPhotos?.slice(0, 6) ?? [];
+  const references = options.styleReference ? [...productReferences, options.styleReference] : productReferences;
   const result = references.length
     ? await getOpenAI().images.edit({
       model: openAIModels.image,
       image: await Promise.all(references.map(async (source, index) => {
+        const isHouseReference = Boolean(options.styleReference) && index === references.length - 1;
+        const basename = isHouseReference ? "aava-house-studio-reference" : `product-reference-${index + 1}`;
         if (source instanceof File) return source;
         if (typeof source === "string") {
           const response = await fetch(source);
           if (!response.ok) throw new Error("A product reference photo could not be downloaded");
-          return toFile(new Uint8Array(await response.arrayBuffer()), `product-reference-${index + 1}`, { type: response.headers.get("content-type") ?? "image/jpeg" });
+          return toFile(new Uint8Array(await response.arrayBuffer()), basename, { type: response.headers.get("content-type") ?? "image/jpeg" });
         }
         const extension = source.mimeType === "image/png" ? "png" : source.mimeType === "image/webp" ? "webp" : "jpg";
-        return toFile(source.bytes, `product-reference-${index + 1}.${extension}`, { type: source.mimeType });
+        return toFile(source.bytes, `${basename}.${extension}`, { type: source.mimeType });
       })),
       prompt,
       size: "1024x1536",
@@ -781,7 +789,7 @@ export async function generateProductImageVariant(options: {
     prompt,
     revisedPrompt: image.revised_prompt ?? null,
     model: openAIModels.image,
-    sourcePhotoCount: references.length,
+    sourcePhotoCount: productReferences.length,
   };
 }
 
