@@ -15,6 +15,7 @@ export type ProductAnalysisJob = {
 
 export async function runProductAnalysisJob(job: ProductAnalysisJob) {
   const supabase = requireAavaAdmin();
+  const sellerContext = job.sellerContext?.trim() || undefined;
   const { data: currentTask } = await supabase.from(AAVA_TABLES.tasks)
     .select("status, result")
     .eq("id", job.jobId)
@@ -30,7 +31,8 @@ export async function runProductAnalysisJob(job: ProductAnalysisJob) {
     audio_path: job.voiceFile?.path ?? null,
     audio_mime_type: job.voiceFile?.mimeType ?? null,
     language: job.language,
-    seller_context: job.sellerContext ?? null,
+    seller_context: sellerContext ?? null,
+    transcription_source: sellerContext ? "merchant_edited" : job.voiceFile ? "audio_fallback" : "none",
   };
   await supabase.from(AAVA_TABLES.tasks).update({ status: "running", error: null, result: inputResult }).eq("id", job.jobId);
 
@@ -42,7 +44,7 @@ export async function runProductAnalysisJob(job: ProductAnalysisJob) {
     }));
 
     let voiceNote: File | undefined;
-    if (job.voiceFile) {
+    if (job.voiceFile && !sellerContext) {
       const { data, error } = await supabase.storage.from(AAVA_BUCKETS.audio).download(job.voiceFile.path);
       if (error) throw error;
       voiceNote = new File([await data.arrayBuffer()], `merchant-note.${job.voiceFile.path.split(".").pop() ?? "webm"}`, { type: job.voiceFile.mimeType });
@@ -52,9 +54,10 @@ export async function runProductAnalysisJob(job: ProductAnalysisJob) {
       photos,
       voiceNote,
       transcriptionLanguage: job.language,
-      merchantContext: job.sellerContext,
+      merchantContext: sellerContext,
       context: { safetyIdentifier: `aava-${job.businessId}` },
     });
+    const effectiveTranscript = sellerContext ?? transcript;
     const completedAt = new Date().toISOString();
 
     const { data: product, error: productReadError } = await supabase.from(AAVA_TABLES.products)
@@ -86,14 +89,14 @@ export async function runProductAnalysisJob(job: ProductAnalysisJob) {
       category: analysis.category,
       selling_price: analysis.price_suggestion.recommended,
       status: "clarifying",
-      merchant_note: job.sellerContext || transcript || null,
+      merchant_note: effectiveTranscript || null,
       truth_record: {
         ...truthRecord,
         analysis_status: "completed",
         analysis,
-        transcript,
+        transcript: effectiveTranscript,
         source_language: job.language,
-        seller_context: job.sellerContext ?? "",
+        seller_context: sellerContext ?? "",
         analysis_model: model,
         analysis_completed_at: completedAt,
         error: null,
@@ -107,7 +110,7 @@ export async function runProductAnalysisJob(job: ProductAnalysisJob) {
       status: "done",
       duration_ms: Date.now() - startedAt,
       error: null,
-      result: { ...inputResult, analysis, transcript, model, completed_at: completedAt },
+      result: { ...inputResult, analysis, transcript: effectiveTranscript, model, completed_at: completedAt },
     }).eq("id", job.jobId);
     if (taskUpdateError) throw taskUpdateError;
   } catch (error) {

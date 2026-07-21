@@ -88,6 +88,14 @@ test("keeps Telugu voice notes in the transcription pipeline", async () => {
   assert.doesNotMatch(source, /audio\.translations\.create/);
 });
 
+test("does not transcribe a merchant-reviewed transcript twice", async () => {
+  const job = await readFile(new URL("../lib/products/analyse-product-job.ts", import.meta.url), "utf8");
+  assert.match(job, /const sellerContext = job\.sellerContext\?\.trim\(\) \|\| undefined/);
+  assert.match(job, /if \(job\.voiceFile && !sellerContext\)/);
+  assert.match(job, /transcription_source: sellerContext \? "merchant_edited" : job\.voiceFile \? "audio_fallback" : "none"/);
+  assert.match(job, /const effectiveTranscript = sellerContext \?\? transcript/);
+});
+
 test("accepts browser recorder MIME types that include codec parameters", async () => {
   const files = [
     "../lib/audio.ts",
@@ -150,7 +158,7 @@ test("creates professional listing images from the merchant's real product photo
   const source = (await Promise.all(files.map((file) => readFile(new URL(file, import.meta.url), "utf8")))).join("\n");
   assert.match(source, /gpt-image-2/);
   assert.match(source, /images\.edit/);
-  assert.match(source, /input_fidelity: "high"/);
+  assert.doesNotMatch(source, /input_fidelity/);
   assert.match(source, /originalPhotos/);
   assert.match(source, /visualStyle: z\.enum\(\["auto", \.\.\.visualStyles\]\)/);
   assert.match(source, /"vintage", "modern", "elegant", "minimal", "festive", "editorial"/);
