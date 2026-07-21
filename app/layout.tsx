@@ -1,6 +1,19 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
+import { ThemeToggle } from "@/components/theme-toggle";
 import "./globals.css";
+
+const themeBootstrap = `
+  (function () {
+    var theme = "dark";
+    try {
+      var saved = window.localStorage.getItem("aava-theme");
+      if (saved === "light" || saved === "dark") theme = saved;
+    } catch (_) {}
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+  })();
+`;
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -34,5 +47,5 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body>{children}</body></html>;
+  return <html lang="en" data-theme="dark" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: themeBootstrap }} /></head><body>{children}<ThemeToggle /></body></html>;
 }

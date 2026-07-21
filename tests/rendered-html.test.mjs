@@ -25,6 +25,22 @@ test("server-renders the public Aava marketing homepage", async () => {
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape/i);
 });
 
+test("provides one persistent light and dark theme across every app surface", async () => {
+  const layout = await readFile(new URL("../app/layout.tsx", import.meta.url), "utf8");
+  const toggle = await readFile(new URL("../components/theme-toggle.tsx", import.meta.url), "utf8");
+  const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.match(layout, /<ThemeToggle \/>/);
+  assert.match(layout, /localStorage\.getItem\("aava-theme"\)/);
+  assert.match(layout, /data-theme="dark"/);
+  assert.match(toggle, /document\.documentElement\.dataset\.theme = theme/);
+  assert.match(toggle, /localStorage\.setItem\(storageKey, nextTheme\)/);
+  assert.match(toggle, /aria-label=\{`Switch to \$\{nextTheme\} theme`\}/);
+  assert.match(css, /:root\[data-theme="light"\]/);
+  assert.match(css, /\.marketing-home, \.auth-shell, \.capture-shell, \.workflow-shell, \.ai-workflow-shell, \.customer-shop, \.growth-app/);
+  assert.match(css, /\.dashboard-shell/);
+  assert.match(css, /bottom: calc\(76px \+ env\(safe-area-inset-bottom\)\)/);
+});
+
 test("uses real Supabase catalog and commerce analytics records", async () => {
   const files = [
     "../app/api/dashboard/route.ts",
