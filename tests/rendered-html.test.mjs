@@ -58,6 +58,7 @@ test("uses real Supabase catalog and commerce analytics records", async () => {
     "../app/api/storefront/products/[productId]/enquiry/route.ts",
     "../app/api/products/[productId]/orders/route.ts",
     "../supabase/migrations/202607210001_add_commerce_analytics.sql",
+    "../supabase/migrations/202607210004_seed_maanvi_demo_analytics.sql",
   ];
   const source = (await Promise.all(files.map((file) => readFile(new URL(file, import.meta.url), "utf8")))).join("\n");
   assert.match(source, /product_visits/);
