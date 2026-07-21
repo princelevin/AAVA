@@ -4,6 +4,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { ProductMedia } from "@/components/product-media";
 import { SignOutButton } from "@/components/sign-out-button";
 
 type DashboardProduct = {
@@ -184,14 +185,14 @@ function Metric({ icon, label, value, detail, tone, loading }: { icon: string; l
 }
 
 function ProductMiniature({ product }: { product: DashboardProduct }) {
-  return <div className="dashboard-mini-product">{product.imageUrl ? <img src={product.imageUrl} alt={product.title} /> : <span>आ</span>}<div><strong>{product.title}</strong><small>{titleCase(product.category)} · {money(product.price)}</small></div></div>;
+  return <div className="dashboard-mini-product"><ProductMedia src={product.imageUrl} alt={product.title} fallback={<span>आ</span>} /><div><strong>{product.title}</strong><small>{titleCase(product.category)} · {money(product.price)}</small></div></div>;
 }
 
 function ProductGrid({ products }: { products: DashboardProduct[] }) {
   return <div className="dashboard-product-grid">{products.map((product) => (
     <article className="dashboard-product-card" key={product.id}>
       <Link className="dashboard-product-media" href={`/products/${product.id}`} aria-label={`Open ${product.title}`}>
-        {product.imageUrl ? <img src={product.imageUrl} alt={product.title} /> : <div><span>आ</span><small>Image not added yet</small></div>}
+        <ProductMedia src={product.imageUrl} alt={product.title} fallback={<div><span>आ</span><small>Image not added yet</small></div>} />
         <b className={product.status === "published" ? "published" : "progress"}>{titleCase(product.status)}</b>
       </Link>
       <div className="dashboard-product-copy"><div><h3>{product.title}</h3><p>{[product.fabric, product.color, titleCase(product.category)].filter(Boolean).join(" · ")}</p></div><strong>{money(product.price)}</strong></div>

@@ -121,6 +121,20 @@ test("keeps published storefront products visible while their catalog image is b
   assert.doesNotMatch(source, /if \(!productImages\.length\) return \[\]/);
 });
 
+test("seeds the Maanvi demo catalog and falls back when a stored image disappears", async () => {
+  const media = await readFile(new URL("../components/product-media.tsx", import.meta.url), "utf8");
+  const seed = await readFile(new URL("../supabase/migrations/202607210003_seed_maanvi_demo_catalog.sql", import.meta.url), "utf8");
+  const intake = await readFile(new URL("../app/api/products/intake/route.ts", import.meta.url), "utf8");
+  assert.match(media, /onError=\{\(\) => setFailedSource\(src\)\}/);
+  assert.match(media, /aava-demo-product-media/);
+  assert.match(seed, /Neelam Handloom Saree/);
+  assert.match(seed, /Meher Block Print Set/);
+  assert.match(seed, /Gul Festive Lehenga/);
+  assert.match(seed, /on conflict \(id\) do update/);
+  assert.match(intake, /supabase\.storage\.from\(AAVA_BUCKETS\.originals\)\.upload/);
+  assert.match(intake, /`\$\{businessId\}\/\$\{product\.id\}\/original\//);
+});
+
 test("creates professional listing images from the merchant's real product photos", async () => {
   const files = [
     "../lib/openai.ts",

@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { ProductMedia } from "@/components/product-media";
 
 type Storefront = {
   businessName: string;
@@ -225,7 +226,7 @@ function ProductCard({ product, index, onOpen }: { product: Product; index: numb
   return (
     <button type="button" className="customer-product-card" onClick={() => onOpen(product)} style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }} aria-label={`View ${product.title}`}>
       <div className="customer-product-image">
-        {image ? <img src={image.url} alt={image.altText ?? product.title} /> : <div className="no-product-image"><span>आ</span><small>Image being prepared</small></div>}
+        <ProductMedia src={image?.url} alt={image?.altText ?? product.title} fallback={<div className="no-product-image"><span>आ</span><small>Image being prepared</small></div>} />
         <span className="product-category">{titleCase(product.category)}</span>
         {typeof product.searchScore === "number" && product.searchScore >= .8 && <span className="best-match">✦ Best match</span>}
       </div>
@@ -245,7 +246,7 @@ function ProductDialog({ product, onClose, onEnquire }: { product: Product; onCl
     <button className="storefront-product-backdrop" onClick={onClose} aria-label="Close product details" />
     <section>
       <button className="storefront-product-close" onClick={onClose} aria-label="Close product details">×</button>
-      <div className="storefront-product-detail-image">{image ? <img src={image.url} alt={image.altText ?? product.title} /> : <div className="no-product-image"><span>आ</span><small>Image being prepared</small></div>}</div>
+      <div className="storefront-product-detail-image"><ProductMedia src={image?.url} alt={image?.altText ?? product.title} fallback={<div className="no-product-image"><span>आ</span><small>Image being prepared</small></div>} /></div>
       <div className="storefront-product-detail-copy"><p>{product.seller?.businessName ?? "Independent boutique"}</p><h2 id="storefront-product-title">{product.title}</h2><strong>{money(Number(product.price), product.currency)}</strong><span>{[product.fabric, product.color, titleCase(product.category)].filter(Boolean).join(" · ")}</span><p>{product.description || product.shortDescription || "Ask the boutique owner for fabric, sizing, and delivery details."}</p><button onClick={onEnquire}>◉ Enquire on WhatsApp</button><small>This enquiry helps the boutique understand which products customers want.</small></div>
     </section>
   </div>;

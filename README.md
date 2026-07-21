@@ -50,6 +50,7 @@ Apply these migrations in order in the Supabase SQL editor:
 
 1. `supabase/migrations/202607210001_add_commerce_analytics.sql` adds visits, enquiries, orders, and Maanvi demo activity for the current month.
 2. `supabase/migrations/202607210002_add_auth_and_tenancy.sql` adds merchant profiles, maps `business_id` to `auth.users.id`, migrates Maanvi's existing records, and replaces demo RLS with tenant-aware policies.
+3. `supabase/migrations/202607210003_seed_maanvi_demo_catalog.sql` adds three idempotent published products and catalog-image records for Manvitha's Maanvi demo store.
 
 For Google login, enable the Google provider in Supabase Auth and allow both `http://localhost:3000/auth/callback` and the deployed `/auth/callback` URL. Email/password authentication uses Supabase Auth directly.
 
