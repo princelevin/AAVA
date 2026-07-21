@@ -9,18 +9,17 @@ import { normalizeAudioMimeType, preferredRecordingMimeType } from "@/lib/audio"
 import { clearCaptureDraft, readCaptureDraft, saveCaptureDraft } from "@/lib/client/capture-draft";
 import { optimizeProductPhotos } from "@/lib/client/product-photo-upload";
 import { merchantLanguages, type MerchantLanguage } from "@/lib/language";
+import { createBrowserSupabaseClient } from "@/lib/supabase/browser";
 
 const MAX_PHOTOS = 6;
 const MAX_SOURCE_PHOTO_BYTES = 25 * 1024 * 1024;
-// The hosted worker rejects multipart bodies at roughly 2 MiB. Keep enough
-// headroom for form boundaries and the editable transcript.
-const SAFE_HOSTED_REQUEST_BYTES = 1_850_000;
-const MULTIPART_HEADROOM_BYTES = 100_000;
-const MIN_PHOTO_BUDGET_BYTES = 240_000;
 const NETWORK_RETRY_DELAY_MS = 1_200;
+const PRODUCT_IMAGES_BUCKET = "product-images";
 
 type Preview = { file: File; url: string; id: string };
 type IntakeResponse = { productId?: string; analysisJobId?: string | null; error?: string };
+type UploadTicket = { path: string; token: string; mimeType: string; displayOrder: number };
+type UploadTicketResponse = { bucket?: string; uploads?: UploadTicket[]; error?: string };
 type TranscriptionResponse = { text?: string; error?: string };
 type SpeechResult = { readonly isFinal: boolean; readonly 0: { readonly transcript: string } };
 type SpeechEvent = { readonly results: ArrayLike<SpeechResult> };
@@ -55,7 +54,7 @@ function recordingFilename(mimeType: string) {
 
 async function readApiResponse<T>(response: Response): Promise<T> {
   if (response.status === 413) {
-    throw new Error("The photos are still larger than this site's safe limit after optimization. Remove one photo and try again.");
+    throw new Error("The upload service rejected this request as too large. Aava now sends photos directly to storage; refresh the page and try again.");
   }
   const body = await response.text();
   if (!body.trim()) {
@@ -68,13 +67,13 @@ async function readApiResponse<T>(response: Response): Promise<T> {
   }
 }
 
-async function submitProductIntake(formData: FormData, idempotencyKey: string) {
+async function submitProductIntake(payload: Record<string, unknown>, idempotencyKey: string) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       return await fetch("/api/products/intake", {
         method: "POST",
-        headers: { "Idempotency-Key": idempotencyKey },
-        body: formData,
+        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify(payload),
       });
     } catch (error) {
       if (attempt === 1) {
@@ -84,6 +83,39 @@ async function submitProductIntake(formData: FormData, idempotencyKey: string) {
     }
   }
   throw new Error("Aava could not reach the upload service. Your capture is safe; please try again.");
+}
+
+async function uploadProductPhotos(files: File[], idempotencyKey: string) {
+  const ticketResponse = await fetch("/api/products/intake/uploads", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      idempotencyKey,
+      photos: files.map((file) => ({ mimeType: file.type })),
+    }),
+  });
+  const ticketResult = await readApiResponse<UploadTicketResponse>(ticketResponse);
+  if (!ticketResponse.ok || !ticketResult.uploads?.length) {
+    throw new Error(ticketResult.error ?? "Aava could not prepare the photo uploads.");
+  }
+  if (ticketResult.uploads.length !== files.length) {
+    throw new Error("Aava did not prepare every photo. Please try again.");
+  }
+
+  const supabase = createBrowserSupabaseClient();
+  for (const [index, upload] of ticketResult.uploads.entries()) {
+    const file = files[index];
+    if (!file || upload.mimeType !== file.type) throw new Error("Aava received an invalid photo upload ticket.");
+    const { error } = await supabase.storage
+      .from(ticketResult.bucket ?? PRODUCT_IMAGES_BUCKET)
+      .uploadToSignedUrl(upload.path, upload.token, file, {
+        contentType: file.type,
+        cacheControl: "31536000",
+      });
+    if (error) throw new Error(`Photo ${index + 1} could not be uploaded. Check your connection and try again.`);
+  }
+
+  return ticketResult.uploads.map(({ path, mimeType, displayOrder }) => ({ path, mimeType, displayOrder }));
 }
 
 export default function CaptureProductPage() {
@@ -375,22 +407,13 @@ export default function CaptureProductPage() {
         productId: linkedProductId.current,
         analysisJobId: linkedJobId.current,
       }).catch(() => undefined);
-      const fixedFieldsBytes = new Blob([description.trim(), voiceLanguage]).size + MULTIPART_HEADROOM_BYTES;
-      const photoBudget = SAFE_HOSTED_REQUEST_BYTES - fixedFieldsBytes;
-      if (photoBudget < previews.length * MIN_PHOTO_BUDGET_BYTES) {
-        throw new Error("These photos need more upload space than the site allows. Remove one photo and try again.");
-      }
-      const uploadPhotos = await optimizeProductPhotos(previews.map((preview) => preview.file), photoBudget);
-      const uploadBytes = uploadPhotos.reduce((sum, file) => sum + file.size, 0) + fixedFieldsBytes;
-      if (uploadBytes > SAFE_HOSTED_REQUEST_BYTES) {
-        throw new Error("Aava could not reduce these photos enough. Remove one photo and try again.");
-      }
-
-      const formData = new FormData();
-      uploadPhotos.forEach((file) => formData.append("photos", file));
-      if (description.trim()) formData.append("sellerContext", description.trim());
-      formData.append("language", voiceLanguage);
-      const response = await submitProductIntake(formData, idempotencyKey.current);
+      const uploadPhotos = await optimizeProductPhotos(previews.map((preview) => preview.file));
+      const uploadedPhotos = await uploadProductPhotos(uploadPhotos, idempotencyKey.current);
+      const response = await submitProductIntake({
+        uploadedPhotos,
+        sellerContext: description.trim(),
+        language: voiceLanguage,
+      }, idempotencyKey.current);
       const result = await readApiResponse<IntakeResponse>(response);
       if (!response.ok || !result.productId) throw new Error(result.error ?? "Aava could not create this product.");
       linkedProductId.current = result.productId;

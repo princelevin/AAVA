@@ -101,16 +101,22 @@ test("handles empty API responses without exposing a JSON parser error", async (
   assert.doesNotMatch(source, /response\.json\(\)/);
 });
 
-test("optimizes multi-photo capture uploads below the hosted request limit", async () => {
+test("uploads product photos directly to Supabase instead of the hosted request body", async () => {
   const capture = await readFile(new URL("../app/(merchant)/products/new/page.tsx", import.meta.url), "utf8");
   const intake = await readFile(new URL("../app/api/products/intake/route.ts", import.meta.url), "utf8");
+  const uploadTickets = await readFile(new URL("../app/api/products/intake/uploads/route.ts", import.meta.url), "utf8");
   const optimizer = await readFile(new URL("../lib/client/product-photo-upload.ts", import.meta.url), "utf8");
-  assert.match(capture, /SAFE_HOSTED_REQUEST_BYTES = 1_850_000/);
-  assert.match(capture, /MIN_PHOTO_BUDGET_BYTES = 240_000/);
-  assert.match(intake, /MAX_TOTAL_BYTES = 1_850_000/);
   assert.match(capture, /optimizeProductPhotos/);
+  assert.match(capture, /uploadToSignedUrl/);
+  assert.match(capture, /uploadedPhotos/);
+  assert.match(capture, /"Content-Type": "application\/json"/);
+  assert.doesNotMatch(capture, /formData\.append\("photos"/);
+  assert.match(uploadTickets, /createSignedUploadUrl/);
+  assert.match(uploadTickets, /\$\{businessId\}\/intake\/\$\{idempotencyKey\}/);
+  assert.match(intake, /stagedPhotos/);
+  assert.match(intake, /\.move\(stagedPhoto\.path, path\)/);
   assert.match(optimizer, /DEFAULT_MAX_EDGE = 2_048/);
-  assert.match(optimizer, /MAX_TARGET_BYTES = 550_000/);
+  assert.match(optimizer, /STORAGE_TARGET_BYTES = 2_000_000/);
   assert.match(optimizer, /targetBytes/);
   assert.match(optimizer, /image\/jpeg/);
 });
@@ -169,7 +175,7 @@ test("accepts browser recorder MIME types that include codec parameters", async 
   const source = (await Promise.all(files.map((file) => readFile(new URL(file, import.meta.url), "utf8")))).join("\n");
   assert.match(source, /split\(";", 1\)/);
   assert.match(source, /normalizeAudioMimeType\(audio\.type\)/);
-  assert.match(source, /normalizeAudioMimeType\(voiceNote\.type\)/);
+  assert.match(source, /normalizeAudioMimeType\(voiceFileInput\.type\)/);
   assert.match(source, /audio\/webm;codecs=opus/);
 });
 

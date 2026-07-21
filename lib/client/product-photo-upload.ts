@@ -1,7 +1,9 @@
 const DEFAULT_MAX_EDGE = 2_048;
 const MIN_EDGE = 960;
-const MIN_TARGET_BYTES = 240_000;
-const MAX_TARGET_BYTES = 550_000;
+// Photos now travel directly to Supabase Storage, so they no longer need to fit
+// inside the hosted site's small request-body limit. Two megabytes retains much
+// more garment detail while keeping mobile uploads quick and predictable.
+const STORAGE_TARGET_BYTES = 2_000_000;
 const JPEG_QUALITIES = [0.86, 0.78, 0.7, 0.62, 0.54, 0.46];
 
 type DecodedImage = {
@@ -59,8 +61,8 @@ function jpegFilename(filename: string) {
 }
 
 /**
- * Reduces a phone photo enough to pass the hosted request limit while retaining
- * a 2K source for garment, weave, and border analysis.
+ * Prepares a phone photo for storage while retaining a 2K source for garment,
+ * weave, and border analysis. Aspect ratio is never changed.
  */
 export async function optimizeProductPhoto(file: File, targetBytes: number) {
   if (file.size <= targetBytes && ["image/jpeg", "image/png", "image/webp"].includes(file.type)) return file;
@@ -112,10 +114,9 @@ export async function optimizeProductPhoto(file: File, targetBytes: number) {
   }
 }
 
-export async function optimizeProductPhotos(files: File[], totalBudgetBytes: number) {
+export async function optimizeProductPhotos(files: File[]) {
   if (!files.length) return [];
-  const targetBytes = Math.max(MIN_TARGET_BYTES, Math.min(MAX_TARGET_BYTES, Math.floor(totalBudgetBytes / files.length)));
   const optimized: File[] = [];
-  for (const file of files) optimized.push(await optimizeProductPhoto(file, targetBytes));
+  for (const file of files) optimized.push(await optimizeProductPhoto(file, STORAGE_TARGET_BYTES));
   return optimized;
 }

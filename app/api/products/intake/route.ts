@@ -13,6 +13,7 @@ const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 // Keep the application limit aligned with the browser optimizer and leave room for form boundaries.
 const MAX_TOTAL_BYTES = 1_850_000;
 const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const SAFE_IDEMPOTENCY_KEY = /^[a-zA-Z0-9_-]{8,128}$/;
 const EXTENSIONS: Record<string, string> = {
   "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
   "audio/m4a": "m4a", "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/wav": "wav",
@@ -34,13 +35,63 @@ export async function POST(request: Request) {
   let supabase: ReturnType<typeof requireAavaAdmin> | null = null;
   let productId: string | undefined;
   const uploaded: Array<{ bucket: string; path: string }> = [];
+  const stagedPhotoPaths: string[] = [];
 
   try {
     businessId = await requireBusinessId(request);
     supabase = requireAavaAdmin();
     if (!process.env.OPENAI_API_KEY) return apiError("OpenAI background analysis is not configured.", 503);
     const idempotencyKey = request.headers.get("idempotency-key")?.trim() || crypto.randomUUID();
-    if (idempotencyKey.length > 128) return apiError("Idempotency-Key must be 128 characters or fewer.", 400);
+    if (!SAFE_IDEMPOTENCY_KEY.test(idempotencyKey)) return apiError("A valid upload session is required.", 400);
+
+    const isJsonIntake = request.headers.get("content-type")?.toLowerCase().includes("application/json") ?? false;
+    let photos: File[] = [];
+    let stagedPhotos: Array<{ path: string; mimeType: string; displayOrder: number }> = [];
+    let voiceNote: FormDataEntryValue | null = null;
+    let sellerContext = "";
+    let language = "en";
+
+    if (isJsonIntake) {
+      const body = asRecord(await request.json());
+      sellerContext = String(body.sellerContext ?? "").trim().slice(0, 4_000);
+      language = String(body.language ?? "en");
+      const rawPhotos = Array.isArray(body.uploadedPhotos) ? body.uploadedPhotos : [];
+      const expectedPrefix = `${businessId}/intake/${idempotencyKey}/`;
+      stagedPhotos = rawPhotos.map((value) => {
+        const photo = asRecord(value);
+        return {
+          path: String(photo.path ?? ""),
+          mimeType: String(photo.mimeType ?? ""),
+          displayOrder: Number(photo.displayOrder),
+        };
+      }).sort((left, right) => left.displayOrder - right.displayOrder);
+      if (stagedPhotos.length === 0 || stagedPhotos.length > MAX_PHOTOS) return apiError(`Upload between 1 and ${MAX_PHOTOS} product photos.`, 400);
+      for (const [index, photo] of stagedPhotos.entries()) {
+        const filename = photo.path.slice(expectedPrefix.length);
+        if (
+          !photo.path.startsWith(expectedPrefix)
+          || !filename
+          || filename.includes("/")
+          || !/^[a-zA-Z0-9._-]+$/.test(filename)
+          || !PHOTO_TYPES.has(photo.mimeType)
+          || photo.displayOrder !== index
+        ) {
+          return apiError("One or more secure photo references are invalid. Please upload the photos again.", 400);
+        }
+        stagedPhotoPaths.push(photo.path);
+      }
+    } else {
+      // Retain the legacy multipart path for local/self-hosted clients. The Sites
+      // capture UI uses direct-to-Supabase uploads and sends only JSON here.
+      const formData = await request.formData();
+      photos = formData.getAll("photos").filter((value): value is File => value instanceof File);
+      voiceNote = formData.get("voiceNote");
+      sellerContext = String(formData.get("sellerContext") ?? "").trim().slice(0, 4_000);
+      language = String(formData.get("language") ?? "en");
+    }
+
+    if (!isMerchantLanguage(language)) return apiError("Choose English or Telugu for this product note.", 400);
+    if (!sellerContext && !(voiceNote instanceof File && voiceNote.size > 0)) return apiError("Add a voice note or editable transcript.", 400);
 
     const { data: existingTask } = await supabase.from(AAVA_TABLES.tasks)
       .select("id, product_id, status, result")
@@ -50,6 +101,9 @@ export async function POST(request: Request) {
       .limit(1)
       .maybeSingle();
     if (existingTask?.product_id) {
+      if (stagedPhotoPaths.length) {
+        await supabase.storage.from(AAVA_BUCKETS.originals).remove(stagedPhotoPaths);
+      }
       const { data: existingProduct } = await supabase.from(AAVA_TABLES.products).select("status").eq("id", existingTask.product_id).maybeSingle();
       return NextResponse.json({
         productId: existingTask.product_id,
@@ -60,22 +114,24 @@ export async function POST(request: Request) {
       }, { status: 202 });
     }
 
-    const formData = await request.formData();
-    const photos = formData.getAll("photos").filter((value): value is File => value instanceof File);
-    const voiceNote = formData.get("voiceNote");
-    const sellerContext = String(formData.get("sellerContext") ?? "").trim().slice(0, 4_000);
-    const language = String(formData.get("language") ?? "en");
-    if (!isMerchantLanguage(language)) return apiError("Choose English or Telugu for this product note.", 400);
-    if (photos.length === 0 || photos.length > MAX_PHOTOS) return apiError(`Upload between 1 and ${MAX_PHOTOS} product photos.`, 400);
-    const hasVoiceNote = voiceNote instanceof File && voiceNote.size > 0;
-    const voiceMimeType = hasVoiceNote ? normalizeAudioMimeType(voiceNote.type) : undefined;
+    if (!isJsonIntake && (photos.length === 0 || photos.length > MAX_PHOTOS)) return apiError(`Upload between 1 and ${MAX_PHOTOS} product photos.`, 400);
+    const voiceFileInput = voiceNote instanceof File && voiceNote.size > 0 ? voiceNote : null;
+    const hasVoiceNote = Boolean(voiceFileInput);
+    const voiceMimeType = voiceFileInput ? normalizeAudioMimeType(voiceFileInput.type) : undefined;
     if (!hasVoiceNote && !sellerContext) return apiError("Add a voice note or editable transcript.", 400);
     for (const photo of photos) {
       if (!PHOTO_TYPES.has(photo.type) || photo.size === 0 || photo.size > MAX_PHOTO_BYTES) return apiError(`Unsupported product photo: ${photo.name}. Use JPG, PNG or WebP under 15 MB.`, 400);
     }
-    if (hasVoiceNote && (!voiceMimeType || !AAVA_AUDIO_MIME_TYPES.has(voiceMimeType) || voiceNote.size > MAX_AUDIO_BYTES)) return apiError("Use an M4A, MP3, WAV or WebM voice note under 25 MB.", 400);
-    const totalBytes = photos.reduce((sum, photo) => sum + photo.size, hasVoiceNote ? voiceNote.size : 0);
-    if (totalBytes > MAX_TOTAL_BYTES) return apiError("The combined upload must be smaller than 1.85 MB. Aava optimizes product photos automatically before upload.", 413);
+    if (voiceFileInput && (!voiceMimeType || !AAVA_AUDIO_MIME_TYPES.has(voiceMimeType) || voiceFileInput.size > MAX_AUDIO_BYTES)) return apiError("Use an M4A, MP3, WAV or WebM voice note under 25 MB.", 400);
+    if (!isJsonIntake) {
+      const totalBytes = photos.reduce((sum, photo) => sum + photo.size, voiceFileInput?.size ?? 0);
+      if (totalBytes > MAX_TOTAL_BYTES) return apiError("This legacy combined upload is too large. Use Aava's secure direct photo uploader.", 413);
+    } else {
+      for (const photo of stagedPhotos) {
+        const { error } = await supabase.storage.from(AAVA_BUCKETS.originals).info(photo.path);
+        if (error) return apiError("A photo did not finish uploading. Check your connection and try again.", 400);
+      }
+    }
 
     const { data: product, error: productError } = await supabase.from(AAVA_TABLES.products).insert({
       business_id: businessId,
@@ -92,21 +148,31 @@ export async function POST(request: Request) {
 
     const photoFiles: ProductAnalysisJob["photoFiles"] = [];
     const imageRows: Array<Record<string, unknown>> = [];
-    for (const [index, photo] of photos.entries()) {
-      const path = `${businessId}/${product.id}/original/${String(index + 1).padStart(2, "0")}-${crypto.randomUUID()}.${EXTENSIONS[photo.type]}`;
-      const { error } = await supabase.storage.from(AAVA_BUCKETS.originals).upload(path, new Uint8Array(await photo.arrayBuffer()), { contentType: photo.type, cacheControl: "31536000", upsert: false });
-      if (error) throw error;
+    const photoCount = isJsonIntake ? stagedPhotos.length : photos.length;
+    for (let index = 0; index < photoCount; index += 1) {
+      const stagedPhoto = stagedPhotos[index];
+      const multipartPhoto = photos[index];
+      const mimeType = stagedPhoto?.mimeType ?? multipartPhoto?.type;
+      if (!mimeType || !EXTENSIONS[mimeType]) throw new Error("A product photo has an unsupported type.");
+      const path = `${businessId}/${product.id}/original/${String(index + 1).padStart(2, "0")}-${crypto.randomUUID()}.${EXTENSIONS[mimeType]}`;
+      if (stagedPhoto) {
+        const { error } = await supabase.storage.from(AAVA_BUCKETS.originals).move(stagedPhoto.path, path);
+        if (error) throw error;
+      } else if (multipartPhoto) {
+        const { error } = await supabase.storage.from(AAVA_BUCKETS.originals).upload(path, new Uint8Array(await multipartPhoto.arrayBuffer()), { contentType: mimeType, cacheControl: "31536000", upsert: false });
+        if (error) throw error;
+      }
       uploaded.push({ bucket: AAVA_BUCKETS.originals, path });
-      photoFiles.push({ path, mimeType: photo.type as ProductAnalysisJob["photoFiles"][number]["mimeType"] });
+      photoFiles.push({ path, mimeType: mimeType as ProductAnalysisJob["photoFiles"][number]["mimeType"] });
       imageRows.push({ product_id: product.id, url: publicObjectUrl(supabase, AAVA_BUCKETS.originals, path), image_type: "original", display_order: index });
     }
     const { error: imageError } = await supabase.from(AAVA_TABLES.images).insert(imageRows);
     if (imageError) throw imageError;
 
     let voiceFile: ProductAnalysisJob["voiceFile"];
-    if (hasVoiceNote && voiceMimeType) {
+    if (voiceFileInput && voiceMimeType) {
       const path = `${businessId}/${product.id}/${crypto.randomUUID()}.${EXTENSIONS[voiceMimeType]}`;
-      const { error } = await supabase.storage.from(AAVA_BUCKETS.audio).upload(path, new Uint8Array(await voiceNote.arrayBuffer()), { contentType: voiceMimeType, cacheControl: "3600", upsert: false });
+      const { error } = await supabase.storage.from(AAVA_BUCKETS.audio).upload(path, new Uint8Array(await voiceFileInput.arrayBuffer()), { contentType: voiceMimeType, cacheControl: "3600", upsert: false });
       if (error) throw error;
       uploaded.push({ bucket: AAVA_BUCKETS.audio, path });
       voiceFile = { path, mimeType: voiceMimeType };
@@ -132,6 +198,7 @@ export async function POST(request: Request) {
     if (supabase) {
       const cleanupClient = supabase;
       await Promise.all(uploaded.map((object) => cleanupClient.storage.from(object.bucket).remove([object.path])));
+      if (stagedPhotoPaths.length) await cleanupClient.storage.from(AAVA_BUCKETS.originals).remove(stagedPhotoPaths);
       if (productId) await cleanupClient.from(AAVA_TABLES.products).delete().eq("id", productId);
     }
     const message = error instanceof Error && error.message.includes("Supabase")
