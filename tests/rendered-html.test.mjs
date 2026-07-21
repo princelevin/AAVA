@@ -113,6 +113,15 @@ test("optimizes multi-photo capture uploads below the hosted request limit", asy
   assert.match(optimizer, /image\/jpeg/);
 });
 
+test("retries interrupted product uploads without risking duplicate products", async () => {
+  const capture = await readFile(new URL("../app/(merchant)/products/new/page.tsx", import.meta.url), "utf8");
+  assert.match(capture, /submitProductIntake/);
+  assert.match(capture, /attempt < 2/);
+  assert.match(capture, /Idempotency-Key/);
+  assert.match(capture, /Your connection changed while Aava was uploading/);
+  assert.doesNotMatch(capture, /setError\(submitError instanceof Error \? submitError\.message : "Failed to fetch"/);
+});
+
 test("keeps Telugu voice notes in the transcription pipeline", async () => {
   const files = [
     "../lib/language.ts",

@@ -14,6 +14,7 @@ const MAX_PHOTOS = 6;
 const MAX_SOURCE_PHOTO_BYTES = 25 * 1024 * 1024;
 const SAFE_HOSTED_REQUEST_BYTES = 4_000_000;
 const MULTIPART_HEADROOM_BYTES = 200_000;
+const NETWORK_RETRY_DELAY_MS = 1_200;
 
 type Preview = { file: File; url: string; id: string };
 type IntakeResponse = { productId?: string; analysisJobId?: string | null; error?: string };
@@ -62,6 +63,24 @@ async function readApiResponse<T>(response: Response): Promise<T> {
   } catch {
     throw new Error(`Aava received an invalid server response (HTTP ${response.status}). Please try again.`);
   }
+}
+
+async function submitProductIntake(formData: FormData, idempotencyKey: string) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await fetch("/api/products/intake", {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
+        body: formData,
+      });
+    } catch (error) {
+      if (attempt === 1) {
+        throw new Error("Your connection changed while Aava was uploading. Your photos and transcript are safe—check Wi-Fi or mobile data, then tap Analyse again.", { cause: error });
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, NETWORK_RETRY_DELAY_MS));
+    }
+  }
+  throw new Error("Aava could not reach the upload service. Your capture is safe; please try again.");
 }
 
 export default function CaptureProductPage() {
@@ -368,11 +387,7 @@ export default function CaptureProductPage() {
       uploadPhotos.forEach((file) => formData.append("photos", file));
       if (description.trim()) formData.append("sellerContext", description.trim());
       formData.append("language", voiceLanguage);
-      const response = await fetch("/api/products/intake", {
-        method: "POST",
-        headers: { "Idempotency-Key": idempotencyKey.current },
-        body: formData,
-      });
+      const response = await submitProductIntake(formData, idempotencyKey.current);
       const result = await readApiResponse<IntakeResponse>(response);
       if (!response.ok || !result.productId) throw new Error(result.error ?? "Aava could not create this product.");
       linkedProductId.current = result.productId;
