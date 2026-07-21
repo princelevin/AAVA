@@ -1208,6 +1208,20 @@ body,
 
 [data-theme="light"] .auth-shell { background: radial-gradient(circle at 20% 25%, rgba(167,119,37,.12), transparent 29%), #f7f2e8; }
 [data-theme="light"] .google-auth { color: #332d3d; }
+[data-theme="light"] .auth-card label>span { color: #625b69; }
+[data-theme="light"] .auth-card input {
+  -webkit-appearance: none;
+  appearance: none;
+  border-color: #d8cdbd;
+  background: #f8f3ea;
+  color: #211d30;
+  caret-color: #9a6d1e;
+  box-shadow: inset 0 1px 2px rgba(75, 55, 30, .05);
+  transition: border-color .18s ease, background-color .18s ease, box-shadow .18s ease;
+}
+[data-theme="light"] .auth-card input:hover { border-color: #c7b99f; background: #fbf8f1; }
+[data-theme="light"] .auth-card input:focus { border-color: #a77725; background: #fffdf8; box-shadow: 0 0 0 3px rgba(167, 119, 37, .12), inset 0 1px 2px rgba(75, 55, 30, .04); }
+[data-theme="light"] .auth-card input:-webkit-autofill { -webkit-text-fill-color: #211d30; -webkit-box-shadow: 0 0 0 1000px #f8f3ea inset; caret-color: #9a6d1e; }
 [data-theme="light"] .auth-divider::before,
 [data-theme="light"] .auth-divider::after { background: #ddd5c7; }
 

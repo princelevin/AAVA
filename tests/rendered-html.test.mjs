@@ -39,6 +39,9 @@ test("provides one persistent light and dark theme across every app surface", as
   assert.match(css, /\.marketing-home, \.auth-shell, \.capture-shell, \.workflow-shell, \.ai-workflow-shell, \.customer-shop, \.growth-app/);
   assert.match(css, /\.dashboard-shell/);
   assert.match(css, /bottom: calc\(76px \+ env\(safe-area-inset-bottom\)\)/);
+  assert.match(css, /\[data-theme="light"\] \.auth-card input \{/);
+  assert.match(css, /background: #f8f3ea/);
+  assert.match(css, /\.auth-card input:-webkit-autofill/);
 });
 
 test("uses real Supabase catalog and commerce analytics records", async () => {
