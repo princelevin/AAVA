@@ -22,7 +22,7 @@ function getThemeSnapshot(): Theme {
 }
 
 function getServerThemeSnapshot(): Theme {
-  return "dark";
+  return "light";
 }
 
 export function ThemeToggle() {

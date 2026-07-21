@@ -5,7 +5,7 @@ import "./globals.css";
 
 const themeBootstrap = `
   (function () {
-    var theme = "dark";
+    var theme = "light";
     try {
       var saved = window.localStorage.getItem("aava-theme");
       if (saved === "light" || saved === "dark") theme = saved;
@@ -20,7 +20,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   interactiveWidget: "resizes-content",
-  themeColor: "#070817",
+  themeColor: "#f7f2e8",
 };
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -47,5 +47,5 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en" data-theme="dark" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: themeBootstrap }} /></head><body>{children}<ThemeToggle /></body></html>;
+  return <html lang="en" data-theme="light" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: themeBootstrap }} /></head><body>{children}<ThemeToggle /></body></html>;
 }

@@ -31,10 +31,13 @@ test("provides one persistent light and dark theme across every app surface", as
   const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
   assert.match(layout, /<ThemeToggle \/>/);
   assert.match(layout, /localStorage\.getItem\("aava-theme"\)/);
-  assert.match(layout, /data-theme="dark"/);
+  assert.match(layout, /var theme = "light"/);
+  assert.match(layout, /data-theme="light"/);
+  assert.match(layout, /themeColor: "#f7f2e8"/);
   assert.match(toggle, /document\.documentElement\.dataset\.theme = theme/);
   assert.match(toggle, /useSyncExternalStore/);
   assert.match(toggle, /getServerThemeSnapshot/);
+  assert.match(toggle, /getServerThemeSnapshot\(\): Theme \{\s*return "light";/);
   assert.doesNotMatch(toggle, /useState<Theme>/);
   assert.match(toggle, /localStorage\.setItem\(storageKey, nextTheme\)/);
   assert.match(toggle, /aria-label=\{`Switch to \$\{nextTheme\} theme`\}/);
