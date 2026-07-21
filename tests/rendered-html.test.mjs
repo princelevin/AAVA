@@ -211,6 +211,18 @@ test("keeps published storefront products visible while their catalog image is b
   assert.doesNotMatch(source, /if \(!productImages\.length\) return \[\]/);
 });
 
+test("makes storefront search actionable and returns authenticated merchants to their dashboard", async () => {
+  const shop = await readFile(new URL("../app/shop/page.tsx", import.meta.url), "utf8");
+  const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.match(shop, /function focusStorefrontSearch\(\)/);
+  assert.match(shop, /input\.scrollIntoView\(\{ behavior: "smooth", block: "center" \}\)/);
+  assert.match(shop, /input\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(shop, /supabase\.auth\.getUser\(\)/);
+  assert.match(shop, /isMerchant && <Link className="merchant-dashboard-return" href="\/dashboard">/);
+  assert.match(shop, /aria-controls="shop-search"/);
+  assert.match(css, /\.merchant-dashboard-return/);
+});
+
 test("seeds the Maanvi demo catalog and falls back when a stored image disappears", async () => {
   const media = await readFile(new URL("../components/product-media.tsx", import.meta.url), "utf8");
   const seed = await readFile(new URL("../supabase/migrations/202607210003_seed_maanvi_demo_catalog.sql", import.meta.url), "utf8");

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ProductMedia } from "@/components/product-media";
+import { createBrowserSupabaseClient } from "@/lib/supabase/browser";
 
 type Storefront = {
   businessName: string;
@@ -77,6 +78,26 @@ export default function ShopPage() {
   const [sort, setSort] = useState<"recommended" | "low" | "high">("recommended");
   const [reloadKey, setReloadKey] = useState(0);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [isMerchant, setIsMerchant] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    try {
+      const supabase = createBrowserSupabaseClient();
+      void supabase.auth.getUser().then(({ data: { user } }) => {
+        if (active) setIsMerchant(Boolean(user));
+      });
+      const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+        if (active) setIsMerchant(Boolean(session?.user));
+      });
+      return () => {
+        active = false;
+        subscription.unsubscribe();
+      };
+    } catch {
+      return () => { active = false; };
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -137,6 +158,14 @@ export default function ShopPage() {
     window.history.replaceState(null, "", `/shop${suffix}`);
   }
 
+  function focusStorefrontSearch() {
+    const input = document.getElementById("shop-search") as HTMLInputElement | null;
+    if (!input) return;
+    input.scrollIntoView({ behavior: "smooth", block: "center" });
+    input.focus({ preventScroll: true });
+    input.select();
+  }
+
   function sessionId() {
     const storageKey = "aava-storefront-session";
     const existing = window.localStorage.getItem(storageKey);
@@ -174,10 +203,14 @@ export default function ShopPage() {
       <header className="customer-shop-header">
         <Brand storefront={store} />
         <nav aria-label="Store navigation"><a href="#collection">New arrivals</a><a href="#collection">Sarees</a><a href="#collection">Kurta sets</a><a href="#story">Our story</a></nav>
-        <div className="customer-actions"><button aria-label="Search the collection" onClick={() => document.getElementById("shop-search")?.focus()}>⌕</button><span>Thoughtfully selected</span></div>
+        <div className="customer-actions">
+          {isMerchant && <Link className="merchant-dashboard-return" href="/dashboard">← Dashboard</Link>}
+          <button type="button" aria-label="Search the collection" aria-controls="shop-search" title="Search the collection" onClick={focusStorefrontSearch}>⌕</button>
+          <span>Thoughtfully selected</span>
+        </div>
       </header>
 
-      <section className="shop-search-hero">
+      <section className="shop-search-hero" id="shop-search-section">
         <p>CURATED FOR REAL MOMENTS</p>
         <h1>What are you<br /><em>looking for?</em></h1>
         <p>Describe the occasion, your budget, a colour—or simply how you want to feel.</p>
