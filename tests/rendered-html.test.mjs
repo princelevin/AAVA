@@ -94,7 +94,20 @@ test("handles empty API responses without exposing a JSON parser error", async (
   const source = await readFile(new URL("../app/(merchant)/products/new/page.tsx", import.meta.url), "utf8");
   assert.match(source, /readApiResponse/);
   assert.match(source, /empty server response/);
+  assert.match(source, /response\.status === 413/);
   assert.doesNotMatch(source, /response\.json\(\)/);
+});
+
+test("optimizes multi-photo capture uploads below the hosted request limit", async () => {
+  const capture = await readFile(new URL("../app/(merchant)/products/new/page.tsx", import.meta.url), "utf8");
+  const intake = await readFile(new URL("../app/api/products/intake/route.ts", import.meta.url), "utf8");
+  const optimizer = await readFile(new URL("../lib/client/product-photo-upload.ts", import.meta.url), "utf8");
+  assert.match(capture, /SAFE_HOSTED_REQUEST_BYTES = 4_000_000/);
+  assert.match(intake, /MAX_TOTAL_BYTES = 4_000_000/);
+  assert.match(capture, /optimizeProductPhotos/);
+  assert.match(optimizer, /DEFAULT_MAX_EDGE = 2_048/);
+  assert.match(optimizer, /targetBytes/);
+  assert.match(optimizer, /image\/jpeg/);
 });
 
 test("keeps Telugu voice notes in the transcription pipeline", async () => {

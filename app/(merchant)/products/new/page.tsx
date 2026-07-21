@@ -7,11 +7,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
 import { normalizeAudioMimeType, preferredRecordingMimeType } from "@/lib/audio";
 import { clearCaptureDraft, readCaptureDraft, saveCaptureDraft } from "@/lib/client/capture-draft";
+import { optimizeProductPhotos } from "@/lib/client/product-photo-upload";
 import { merchantLanguages, type MerchantLanguage } from "@/lib/language";
 
 const MAX_PHOTOS = 6;
-const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
-const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const MAX_SOURCE_PHOTO_BYTES = 25 * 1024 * 1024;
+const SAFE_HOSTED_REQUEST_BYTES = 4_000_000;
+const MULTIPART_HEADROOM_BYTES = 200_000;
 
 type Preview = { file: File; url: string; id: string };
 type IntakeResponse = { productId?: string; analysisJobId?: string | null; error?: string };
@@ -48,6 +50,9 @@ function recordingFilename(mimeType: string) {
 }
 
 async function readApiResponse<T>(response: Response): Promise<T> {
+  if (response.status === 413) {
+    throw new Error("The combined upload is larger than this site's safe limit. Aava already optimized the photos; remove the saved voice recording or one photo and try again.");
+  }
   const body = await response.text();
   if (!body.trim()) {
     throw new Error(`Aava received an empty server response (HTTP ${response.status}). Please try again.`);
@@ -151,9 +156,9 @@ export default function CaptureProductPage() {
 
   function addPhotos(files: File[]) {
     setError("");
-    const invalid = files.find((file) => !PHOTO_TYPES.has(file.type) || file.size === 0 || file.size > MAX_PHOTO_BYTES);
+    const invalid = files.find((file) => !file.type.startsWith("image/") || file.size === 0 || file.size > MAX_SOURCE_PHOTO_BYTES);
     if (invalid) {
-      setError(`${invalid.name} is not supported. Choose JPG, PNG or WebP files under 15 MB.`);
+      setError(`${invalid.name} is not supported. Choose a camera photo or image under 25 MB.`);
       return;
     }
     setPreviews((current) => {
@@ -352,12 +357,6 @@ export default function CaptureProductPage() {
 
     setSubmitting(true);
     setError("");
-    const formData = new FormData();
-    previews.forEach(({ file }) => formData.append("photos", file));
-    if (voiceNote) formData.append("voiceNote", voiceNote);
-    if (description.trim()) formData.append("sellerContext", description.trim());
-    formData.append("language", voiceLanguage);
-
     try {
       await saveCaptureDraft({
         photos: previews.map((preview) => preview.file),
@@ -369,6 +368,22 @@ export default function CaptureProductPage() {
         productId: linkedProductId.current,
         analysisJobId: linkedJobId.current,
       }).catch(() => undefined);
+      const fixedFieldsBytes = new Blob([description.trim(), voiceLanguage]).size + MULTIPART_HEADROOM_BYTES;
+      const photoBudget = SAFE_HOSTED_REQUEST_BYTES - (voiceNote?.size ?? 0) - fixedFieldsBytes;
+      if (photoBudget < previews.length * 300_000) {
+        throw new Error("The voice recording and photos are too large for one upload. Keep the editable transcript, remove the recording, and try again—the transcript is all Aava needs for analysis.");
+      }
+      const uploadPhotos = await optimizeProductPhotos(previews.map((preview) => preview.file), photoBudget);
+      const uploadBytes = uploadPhotos.reduce((sum, file) => sum + file.size, voiceNote?.size ?? 0) + fixedFieldsBytes;
+      if (uploadBytes > SAFE_HOSTED_REQUEST_BYTES) {
+        throw new Error("Aava could not reduce this upload enough. Remove one photo or the saved voice recording, then try again.");
+      }
+
+      const formData = new FormData();
+      uploadPhotos.forEach((file) => formData.append("photos", file));
+      if (voiceNote) formData.append("voiceNote", voiceNote);
+      if (description.trim()) formData.append("sellerContext", description.trim());
+      formData.append("language", voiceLanguage);
       const response = await fetch("/api/products/intake", {
         method: "POST",
         headers: { "Idempotency-Key": idempotencyKey.current },
@@ -470,7 +485,7 @@ export default function CaptureProductPage() {
               <div className="stage-actions"><button onClick={() => cameraRef.current?.click()}>◎ Take another</button><button onClick={() => uploadRef.current?.click()}>↥ Choose from device</button></div>
             </div>
           )}
-          <p className="capture-hint"><span>✦</span> Include a close-up of embroidery, weave or border for a richer description.</p>
+          <p className="capture-hint"><span>✦</span> Include a close-up of embroidery, weave or border. Aava optimizes phone photos before upload without changing their proportions.</p>
         </section>
 
         <section className="capture-story" aria-labelledby="story-heading">
