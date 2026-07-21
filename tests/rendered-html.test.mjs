@@ -247,6 +247,8 @@ test("creates professional listing images from the merchant's real product photo
   assert.match(source, /setPositioning\(result\.product\.positioning\)/);
   assert.match(source, /setCostPrice\(String\(result\.product\.costPrice\)\)/);
   assert.match(source, /generationAttempts = 2/);
+  assert.match(source, /fidelityThreshold: 0\.92/);
+  assert.match(source, /border band sequence, pallu geometry, motif spacing, zari pattern/);
   assert.match(source, /This must not look like a filtered, sharpened or background-blurred phone photo/);
   assert.match(source, /styleReference/);
   assert.match(source, /demo\/maanvi-catalog-triptych\.png/);
@@ -254,6 +256,9 @@ test("creates professional listing images from the merchant's real product photo
   assert.match(source, /headless beige canvas dress-form mannequin/);
   assert.match(source, /warm textured beige plaster wall/);
   assert.match(source, /Do not show a person, face, limbs, skin, hanger, clothing rack or flat-lay/);
+  assert.match(source, /Review all \{generatedImages\.length\} image tabs separately/);
+  assert.match(source, /remainingImageCount/);
+  assert.match(source, /aria-label=\{`\$\{titleCase\(image\.type\)\} image, \$\{decision \?\? "pending"\}`\}/);
 });
 
 test("renders editable controls in the light theme instead of retaining dark fields", async () => {
@@ -286,7 +291,11 @@ test("prepares an approval-gated vertical product Reel for merchant-controlled s
   assert.match(source, /size: "720x1280"/);
   assert.match(source, /seconds: "8"/);
   assert.match(source, /merchant_decision !== "approved"/);
-  assert.match(source, /original, understated Indian-inspired instrumental underscore/);
+  assert.match(source, /soft solo felt-piano instrumental/);
+  assert.match(source, /Absolutely no visible text of any kind/);
+  assert.match(source, /approved-catalog-source/);
+  assert.match(source, /regenerate: z\.boolean\(\)\.default\(false\)/);
+  assert.doesNotMatch(source, /tanpura-like ambient bed/);
   assert.match(source, /navigator\.share/);
   assert.match(source, /SHARE TO WHATSAPP/);
   assert.match(source, /SHARE TO INSTAGRAM/);

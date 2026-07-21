@@ -1426,3 +1426,45 @@ body,
 .weekly-focus-card input[type="checkbox"]:focus-visible { outline: 2px solid #d7b66d; outline-offset: 2px; }
 [data-theme="light"] .weekly-focus-card input[type="checkbox"] { border-color: #b9ad9a; background: #fffdf8; }
 [data-theme="light"] .weekly-focus-card input[type="checkbox"]:checked { border-color: #a77725; background: #d7b66d; }
+
+/* Make every generated-image approval visible instead of hiding three items behind plain tabs. */
+.image-review-guide {
+  display: block;
+  margin-top: 7px;
+  color: #9a8f76;
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+.generated-panel header > div { flex-wrap: wrap; }
+.generated-panel header button { display: inline-flex; align-items: center; gap: 6px; }
+.generated-panel header button small {
+  padding: 3px 5px;
+  border-radius: 999px;
+  background: #1b1c31;
+  color: #8d8798;
+  font-size: 5px;
+  font-weight: 900;
+  letter-spacing: .03em;
+}
+.generated-panel header button small.approved { background: rgba(121,200,179,.12); color: #79c8b3; }
+.generated-panel header button small.rejected { background: rgba(239,120,133,.12); color: #ef8e99; }
+[data-theme="light"] .image-review-guide { color: #776c5d; }
+[data-theme="light"] .generated-panel header button small.pending { background: #e8e0d4; color: #746d79; }
+[data-theme="light"] .generated-panel header button small.approved { background: #e3f2eb; color: #28745f; }
+[data-theme="light"] .generated-panel header button small.rejected { background: #fae7e7; color: #98454f; }
+.reel-file-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-top: 13px; }
+.published-page .reel-share-panel .reel-file-actions > a { margin: 0; }
+.reel-file-actions > button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #8a8495;
+  font-size: 7px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.reel-file-actions > button:hover { color: #d7b66d; }
+.reel-file-actions > button:disabled { cursor: wait; opacity: .55; }
+[data-theme="light"] .reel-file-actions > button { color: #655e6c; }
+[data-theme="light"] .reel-file-actions > button:hover { color: #8a621f; }

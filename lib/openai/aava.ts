@@ -22,6 +22,12 @@ export type BinaryImage = {
 
 export type ImageSource = string | File | BinaryImage;
 
+function normalizeImageMimeType(value: string | null | undefined): BinaryImage["mimeType"] {
+  const mimeType = value?.split(";", 1)[0]?.trim().toLowerCase();
+  if (mimeType === "image/png" || mimeType === "image/webp" || mimeType === "image/heic" || mimeType === "image/heif") return mimeType;
+  return "image/jpeg";
+}
+
 export type AavaRequestContext = {
   /** Stable pseudonymous end-user ID for abuse monitoring; never use an email or phone number. */
   safetyIdentifier?: string;
@@ -734,6 +740,7 @@ export async function generateProductImageVariant(options: {
     "Re-photograph the garment in a genuinely professional production: rebuild the set, lighting, camera work, styling and presentation from scratch. This must not look like a filtered, sharpened or background-blurred phone photo.",
     "Remove the merchant-photo environment completely, including bedsheets, household backgrounds, floors, hangers, hands, harsh phone flash, blur, digital noise, compression artifacts and accidental presentation creases.",
     "Preserve product identity exactly: garment category, silhouette, proportions, primary and secondary colors, border width and placement, motifs, print placement, weave appearance, embroidery, embellishments, drape and included pieces. Omit uncertain details instead of inventing them.",
+    "Treat every visible merchandise detail as locked: reproduce the border band sequence, pallu geometry, motif spacing, zari pattern, blouse or dupatta contrast, edge colors and tassels from the source photos. The chosen mood may change only the studio light, camera angle and restrained props—not the garment design.",
     "Render physically believable fabric, stitching and surface texture with accurate color and commercial-grade sharpness. Keep the full garment comfortably inside frame; do not crop hems, borders, sleeves, dupattas or pallus.",
     options.visualDirection ? `Selected mood (${options.visualDirection.style}): ${compactJson(options.visualDirection, 2_000)}. Apply this selection only through subtle lighting warmth, camera mood and sparse props. It must never replace the fixed Aava mannequin or warm neutral house studio.` : "Mood: refined professional ecommerce photography inside the fixed Aava house studio.",
     ...directions[options.variant],
@@ -829,69 +836,41 @@ export async function createProductVideoReferenceFrame(options: {
   context?: AavaRequestContext;
 }) {
   const approvedImage = options.approvedImage;
-  const reference = await (approvedImage instanceof File
-    ? approvedImage
-    : typeof approvedImage === "string"
-      ? await (async () => {
-        const response = await fetch(approvedImage);
-        if (!response.ok) throw new Error("The approved product image could not be downloaded");
-        return toFile(new Uint8Array(await response.arrayBuffer()), "approved-catalog.jpg", { type: response.headers.get("content-type") ?? "image/jpeg" });
-      })()
-      : toFile(approvedImage.bytes, "approved-catalog.png", { type: approvedImage.mimeType }));
-  const productName = options.productName.replace(/\s+/g, " ").trim().slice(0, 70);
-  const priceText = typeof options.price === "number" && Number.isFinite(options.price)
-    ? `₹${Math.round(options.price).toLocaleString("en-IN")}`
-    : "";
-  const prompt = [
-    "Create the exact 720x1280 opening frame for a premium vertical Indian fashion Reel using the approved catalog image as the strict product reference.",
-    "Keep the exact garment identity, colors, border, motifs, weave, embroidery, embellishments, silhouette and proportions unchanged. Show the complete product on the same mannequin or product-only presentation; do not add a person or human face.",
-    `Art direction: ${options.visualStyle || "elegant premium ecommerce"}. Use a refined deep navy-to-plum studio environment, warm controlled highlights, generous breathing room and commercial fashion-photography polish.`,
-    "Add a subtle, static lower-third typography treatment with crisp high-contrast ivory and restrained gold accents.",
-    `Render this exact product name once, spelled exactly: “${productName}”.`,
-    priceText ? `Render this exact price once, spelled exactly: “${priceText}”.` : "Do not render a price because none was supplied.",
-    "Do not add any other words, logos, labels, badges or watermarks. Keep all overlay text well inside mobile safe areas and make it clean, small and readable.",
-    `Verified product understanding: ${compactJson(options.product, 3_000)}`,
-  ].join("\n\n").slice(0, 10_000);
-
-  const response = await getOpenAI().images.edit({
-    model: openAIModels.image,
-    image: reference,
-    prompt,
-    size: "720x1280",
-    quality: "high",
-    background: "opaque",
-    output_format: "png",
-    n: 1,
-    user: options.context?.safetyIdentifier ?? "aava-server",
-  });
-  const image = response.data?.[0];
-  if (!image?.b64_json) throw new Error("The image model returned no Reel reference frame");
+  let bytes: Uint8Array;
+  let mimeType: BinaryImage["mimeType"];
+  if (approvedImage instanceof File) {
+    bytes = new Uint8Array(await approvedImage.arrayBuffer());
+    mimeType = normalizeImageMimeType(approvedImage.type || "image/png");
+  } else if (typeof approvedImage === "string") {
+    const response = await fetch(approvedImage);
+    if (!response.ok) throw new Error("The approved product image could not be downloaded");
+    bytes = new Uint8Array(await response.arrayBuffer());
+    mimeType = normalizeImageMimeType(response.headers.get("content-type"));
+  } else {
+    bytes = approvedImage.bytes;
+    mimeType = approvedImage.mimeType;
+  }
+  const prompt = "Reuse the merchant-approved catalog image without a generative image edit so its colors, zari, border, pallu, motifs and drape remain unchanged.";
   return {
-    bytes: Uint8Array.from(atob(image.b64_json), (character) => character.charCodeAt(0)),
-    base64: image.b64_json,
+    bytes,
+    mimeType,
     prompt,
-    model: openAIModels.image,
+    model: "approved-catalog-source",
   };
 }
 
 export async function startProductVideo(options: {
   referenceFrame: BinaryImage;
   product: ProductKnowledge;
-  productName: string;
-  price?: number | null;
   visualStyle?: string | null;
 }) {
-  const productName = options.productName.replace(/\s+/g, " ").trim().slice(0, 70);
-  const priceText = typeof options.price === "number" && Number.isFinite(options.price)
-    ? `₹${Math.round(options.price).toLocaleString("en-IN")}`
-    : "not shown";
   const prompt = [
-    "Create an 8-second, 9:16 premium Instagram Reel / WhatsApp Status from this exact opening frame.",
-    "Preserve the exact product, mannequin presentation, colors, border, motifs, weave, embroidery, embellishments, silhouette and proportions throughout. Do not invent, remove, recolor or reshape garment details.",
-    "Use one calm continuous commercial-fashion shot: a very slow cinematic push-in with slight parallax and a delicate movement in the fabric only where physically natural. Keep the full product readable and never crop important borders, hems, sleeves, dupattas or pallus.",
+    "Create an 8-second, 9:16 premium Instagram Reel / WhatsApp Status from this exact merchant-approved catalog image.",
+    "Treat the garment and mannequin as a locked reference object. Preserve the exact colors, border band sequence, pallu, motifs, zari, weave, embroidery, embellishments, silhouette, drape and proportions in every frame. Do not invent, remove, recolor, morph or restyle any product detail.",
+    "Use one calm continuous commercial-fashion shot: an extremely slow, stable camera push-in only. Keep the fabric itself almost still so borders and motifs do not swim or change. Keep the full product readable and never crop important borders, hems, sleeves, dupattas or pallus.",
     `Maintain the ${options.visualStyle || "elegant premium"} art direction, controlled warm highlights, deep navy/plum studio atmosphere and refined editorial finish.`,
-    `Keep the existing exact text “${productName}”${priceText === "not shown" ? "" : ` and “${priceText}”`} crisp, static, correctly spelled and inside the safe area. Add no other text, logos or watermarks.`,
-    "Audio: create an original, understated Indian-inspired instrumental underscore with a soft tanpura-like ambient bed, sparse santoor or bansuri accents and an extremely gentle brushed tabla pulse. No vocals, no lyrics, no recognizable melody, no copyrighted song imitation, no loud percussion. The mood is premium, warm and contemporary.",
+    "Absolutely no visible text of any kind: no letters, words, numerals, currency symbols, captions, lower thirds, subtitles, logos, labels, signs or watermarks. Do not invent decorative glyphs or pseudo-writing. The app supplies the exact English caption separately.",
+    "Audio: use an original soft solo felt-piano instrumental with a slow, sparse, elegant melody and a very quiet neutral ambient bed. No vocals, lyrics, chanting, folk instruments, tanpura, santoor, bansuri, tabla, drums or percussion. No recognizable or copyrighted melody. Keep the music subtle, calm and premium.",
     "Do not add people or human faces. No cuts, no jumpy motion, no camera shake, no flashing lights and no distracting props.",
     `Verified product understanding: ${compactJson(options.product, 3_000)}`,
   ].join("\n\n").slice(0, 10_000);
@@ -927,7 +906,7 @@ export async function checkGeneratedImageFidelity(options: {
     prompt: [
       "Compare the final image to every preceding original product photo. The final image is AI-generated.",
       "Check product identity, primary and secondary colors, fabric appearance, print, border, embroidery, embellishments, included pieces and silhouette.",
-      "Penalize invented, removed, recolored or distorted product-defining details. A beautiful image must still fail if it misrepresents the garment.",
+      "Penalize invented, removed, recolored or distorted product-defining details. Compare the exact border band sequence, pallu geometry, motif spacing, zari pattern, contrast pieces, edge colors and tassels. Any material change to one of these details is a blocking issue even when the image is beautiful.",
       "Ignore intentional changes to the room, set, model, mannequin, pose, lighting and camera angle. Those changes are expected because the goal is a completely new professional photograph, not a filtered phone photo.",
       `Passing threshold: ${options.minimumScore ?? 0.88}. Set passed=false when the similarity score is below this threshold or any blocking issue could mislead a buyer.`,
       options.product ? `Expected product facts: ${compactJson(options.product)}` : "No separate product facts were supplied.",

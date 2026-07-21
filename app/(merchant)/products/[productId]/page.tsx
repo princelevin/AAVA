@@ -280,7 +280,7 @@ export default function ProductWorkflowPage() {
       const generationResponse = await fetch(`/api/products/${productId}/generate-assets`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ language: "en-IN", tone: positioning === "premium" ? "luxurious, editorial and specific" : positioning === "budget" ? "friendly, practical and value-led" : "warm, polished and specific", quality: "hd", fidelityThreshold: 0.88, visualStyle }),
+        body: JSON.stringify({ language: "en-IN", tone: positioning === "premium" ? "luxurious, editorial and specific" : positioning === "budget" ? "friendly, practical and value-led" : "warm, polished and specific", quality: "hd", fidelityThreshold: 0.92, visualStyle }),
       });
       const assets = await generationResponse.json() as { listingVersionId?: string; error?: string };
       if (!generationResponse.ok || !assets.listingVersionId) throw new Error(assets.error ?? "Aava could not create the asset set.");
@@ -497,7 +497,7 @@ function GeneratingView({ step, originals, visualStyle }: { step: number; origin
 }
 
 function DecisionButtons({ target, decisions, choose }: { target: string; decisions: Record<string, ReviewChoice>; choose: (target: string, value: ReviewChoice) => void }) {
-  return <div className="decision-buttons"><button className={decisions[target] === "rejected" ? "reject selected" : "reject"} onClick={() => choose(target, "rejected")}>× Reject</button><button className={decisions[target] === "approved" ? "approve selected" : "approve"} onClick={() => choose(target, "approved")}>✓ Approve</button></div>;
+  return <div className="decision-buttons"><button aria-pressed={decisions[target] === "rejected"} className={decisions[target] === "rejected" ? "reject selected" : "reject"} onClick={() => choose(target, "rejected")}>× Reject</button><button aria-pressed={decisions[target] === "approved"} className={decisions[target] === "approved" ? "approve selected" : "approve"} onClick={() => choose(target, "approved")}>✓ Approve</button></div>;
 }
 
 function ReviewView({ workflow, analysis, pricing, listing, originals, generatedImages, selectedOriginal, setSelectedOriginal, selectedGenerated, setSelectedGenerated, copyTab, setCopyTab, decisions, feedback, setFeedback, choose, approveEverything, allReviewed, allApproved, sku, setSku, submitReview, publishing, error, message }: {
@@ -513,15 +513,28 @@ function ReviewView({ workflow, analysis, pricing, listing, originals, generated
   const rawDescription = typeof analysis.raw_response?.description === "string" ? analysis.raw_response.description : null;
   const analysisRead = analysis.selling_points?.length ? analysis.selling_points.join(" · ") : rawDescription || analysis.seller_context || analysis.source_voice_transcript || "Aava did not return an additional product summary.";
   const resolvedStyle = listing.generation_metadata?.resolved_visual_style;
+  const imageTargets = generatedImages.map((image) => `image:${image.id}`);
+  const reviewTargets = [...imageTargets, profileTarget, pricingTarget, listingTarget];
+  const reviewedCount = reviewTargets.filter((target) => Boolean(decisions[target])).length;
+  const reviewedImageCount = imageTargets.filter((target) => Boolean(decisions[target])).length;
+  const remainingImageCount = imageTargets.length - reviewedImageCount;
+
+  function chooseImage(target: string, decision: ReviewChoice) {
+    choose(target, decision);
+    if (decision !== "approved") return;
+    const nextIndex = generatedImages.findIndex((image, index) => index > selectedGenerated && !decisions[`image:${image.id}`]);
+    const wrappedIndex = nextIndex >= 0 ? nextIndex : generatedImages.findIndex((image, index) => index !== selectedGenerated && !decisions[`image:${image.id}`]);
+    if (wrappedIndex >= 0) window.setTimeout(() => setSelectedGenerated(wrappedIndex), 180);
+  }
   return (
     <section className="review-page">
       <div className="review-title-row"><div><p className="capture-kicker"><span /> READY FOR YOUR EYES</p><h1>Aava made the first draft.<br /><em>You make the final call.</em></h1><p>Compare every generated asset with your original, then approve what feels true.</p></div><div className="review-summary"><span>✦</span><div><small>AI CONFIDENCE</small><strong>{typeof confidence === "number" ? `${Math.round(confidence * 100)}%` : "—"}</strong></div></div></div>
 
-      <div className="review-section-title"><div><span>01</span><div><h2>Visual direction {resolvedStyle && <b className="resolved-style">{titleCase(resolvedStyle)}</b>}</h2><p>{listing.generation_metadata?.visual_style_reason || "Original photos stay on the left. Aava's catalog-ready versions are on the right."}</p></div></div><button onClick={approveEverything}>✓ Approve everything</button></div>
+      <div className="review-section-title"><div><span>01</span><div><h2>Visual direction {resolvedStyle && <b className="resolved-style">{titleCase(resolvedStyle)}</b>}</h2><p>{listing.generation_metadata?.visual_style_reason || "Original photos stay on the left. Aava's catalog-ready versions are on the right."}</p><small className="image-review-guide">Review all {generatedImages.length} image tabs separately. Together with product understanding, pricing and copy, that makes {reviewTargets.length} approval items.</small></div></div><button onClick={approveEverything}>✓ Approve everything</button></div>
       <div className="comparison-grid">
         <article className="original-panel"><header><span>YOUR ORIGINAL</span><small>{originals.length} PHOTO{originals.length === 1 ? "" : "S"}</small></header><div className="comparison-image">{originals[selectedOriginal] && <img src={originals[selectedOriginal].imageUrl} alt="Merchant original" />}</div><div className="comparison-thumbs">{originals.map((image, index) => <button className={index === selectedOriginal ? "selected" : ""} onClick={() => setSelectedOriginal(index)} key={image.id}><img src={image.imageUrl} alt={`Original ${index + 1}`} /></button>)}</div><p>Untouched merchant upload</p></article>
         <div className="compare-bridge"><span>✦</span><i /><b>MATCH<br />CHECK</b></div>
-        <article className="generated-panel"><header><div>{generatedImages.map((image, index) => <button className={index === selectedGenerated ? "selected" : ""} onClick={() => setSelectedGenerated(index)} key={image.id}>{titleCase(image.type)}</button>)}</div>{selectedImage?.fidelity && <span className={selectedImage.fidelity.flagged ? "fidelity flagged" : "fidelity"}>{selectedImage.fidelity.flagged ? "! Needs a closer look" : `✓ ${Math.round((selectedImage.fidelity.score ?? 0) * 100)}% product match`}</span>}</header><div className="comparison-image generated">{selectedImage && <img src={selectedImage.imageUrl} alt={selectedImage.altText ?? `${selectedImage.type} generated image`} />}<span>AI GENERATED</span></div>{selectedImage && <DecisionButtons target={imageTarget} decisions={decisions} choose={choose} />}{decisions[imageTarget] === "rejected" && <textarea className="reject-feedback" value={feedback[imageTarget] ?? ""} onChange={(event) => setFeedback((current) => ({ ...current, [imageTarget]: event.target.value }))} placeholder="Tell Aava what needs to change…" />}</article>
+        <article className="generated-panel"><header><div>{generatedImages.map((image, index) => { const target = `image:${image.id}`; const decision = decisions[target]; return <button aria-label={`${titleCase(image.type)} image, ${decision ?? "pending"}`} aria-pressed={index === selectedGenerated} className={index === selectedGenerated ? "selected" : ""} onClick={() => setSelectedGenerated(index)} key={image.id}><span>{index + 1}. {titleCase(image.type)}</span><small className={decision ?? "pending"}>{decision === "approved" ? "✓" : decision === "rejected" ? "×" : "Pending"}</small></button>; })}</div>{selectedImage?.fidelity && <span className={selectedImage.fidelity.flagged ? "fidelity flagged" : "fidelity"}>{selectedImage.fidelity.flagged ? "! Needs a closer look" : `✓ ${Math.round((selectedImage.fidelity.score ?? 0) * 100)}% product match`}</span>}</header><div className="comparison-image generated">{selectedImage && <img src={selectedImage.imageUrl} alt={selectedImage.altText ?? `${selectedImage.type} generated image`} />}<span>AI GENERATED</span></div>{selectedImage && <DecisionButtons target={imageTarget} decisions={decisions} choose={chooseImage} />}{decisions[imageTarget] === "rejected" && <textarea className="reject-feedback" value={feedback[imageTarget] ?? ""} onChange={(event) => setFeedback((current) => ({ ...current, [imageTarget]: event.target.value }))} placeholder="Tell Aava what needs to change…" />}</article>
       </div>
 
       <div className="review-section-title"><div><span>02</span><div><h2>Product understanding</h2><p>Check that Aava understood the garment before approving the listing.</p></div></div><DecisionButtons target={profileTarget} decisions={decisions} choose={choose} /></div>
@@ -542,7 +555,7 @@ function ReviewView({ workflow, analysis, pricing, listing, originals, generated
         </section>
       </div>
 
-      <div className="review-footer"><div><small>{allReviewed ? "REVIEW COMPLETE" : `${Object.keys(decisions).length} OF ${1 + 1 + 1 + generatedImages.length} ITEMS REVIEWED`}</small><strong>{allApproved ? "Everything looks true to the product." : allReviewed ? "Your feedback is ready to save." : "Review each item to continue."}</strong></div>{allApproved && <label><span>SKU (OPTIONAL)</span><input value={sku} onChange={(event) => setSku(event.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} placeholder="Aava can assign one" /></label>}<button onClick={submitReview} disabled={!allReviewed || publishing}>{publishing ? "SAVING YOUR REVIEW…" : allApproved ? "APPROVE & PUBLISH →" : "SAVE FEEDBACK →"}</button></div>
+      <div className="review-footer"><div><small>{allReviewed ? "REVIEW COMPLETE" : `${reviewedCount} OF ${reviewTargets.length} ITEMS REVIEWED`}</small><strong>{allApproved ? "Everything looks true to the product." : allReviewed ? "Your feedback is ready to save." : remainingImageCount > 0 ? `${remainingImageCount} generated image tab${remainingImageCount === 1 ? "" : "s"} still need${remainingImageCount === 1 ? "s" : ""} review.` : "Review each item to continue."}</strong></div>{allApproved && <label><span>SKU (OPTIONAL)</span><input value={sku} onChange={(event) => setSku(event.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""))} placeholder="Aava can assign one" /></label>}<button onClick={submitReview} disabled={!allReviewed || publishing}>{publishing ? "SAVING YOUR REVIEW…" : allApproved ? "APPROVE & PUBLISH →" : "SAVE FEEDBACK →"}</button></div>
       {message.includes("feedback") && <p className="review-saved">✓ {message}</p>}
       {error && <p className="capture-error" role="alert"><span>!</span>{error}</p>}
     </section>
@@ -578,12 +591,16 @@ function PublishedView({ productId, title, sku, initialReel }: { productId: stri
     return () => { active = false; window.clearInterval(timer); };
   }, [productId, reel.status]);
 
-  async function createReel() {
+  async function createReel(regenerate = false) {
     setStarting(true);
     setReelError("");
     setShareNotice("");
     try {
-      const response = await fetch(`/api/products/${productId}/video`, { method: "POST" });
+      const response = await fetch(`/api/products/${productId}/video`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ regenerate }),
+      });
       const text = await response.text();
       const result = text ? JSON.parse(text) as { reel?: WorkflowData["reel"]; error?: string } : {};
       if (!response.ok || !result.reel) throw new Error(result.error ?? "Aava could not start the Reel.");
@@ -639,13 +656,13 @@ function PublishedView({ productId, title, sku, initialReel }: { productId: stri
       <div className="published-links"><Link href="/dashboard">Back to products</Link><Link href="/products/new?new=1">Add another product →</Link></div>
 
       <section className="reel-studio">
-        <header><div><p className="capture-kicker"><span /> AAVA REEL STUDIO</p><h2>Turn this listing into<br /><em>a story in motion.</em></h2><p>One vertical 8-second product film, with subtle title and price overlays plus an original premium Indian-inspired soundtrack.</p></div><span className="reel-format"><b>9:16</b><small>REEL · STATUS</small></span></header>
+        <header><div><p className="capture-kicker"><span /> AAVA REEL STUDIO</p><h2>Turn this listing into<br /><em>a story in motion.</em></h2><p>One clean, text-free vertical product film with a soft original piano instrumental. The exact English caption and price stay editable beside it.</p></div><span className="reel-format"><b>9:16</b><small>REEL · STATUS</small></span></header>
 
-        {(reel.status === "none" || reel.status === "failed") && <div className="reel-empty"><div className="reel-phone-placeholder"><span>आ</span><i /><i /><i /></div><div><strong>{reel.status === "failed" ? "The first render needs another try." : "Your approved catalog image is ready to move."}</strong><p>Aava will keep the garment true, add restrained motion, embed the product name and price, and compose original background audio.</p><button onClick={createReel} disabled={starting}>{starting ? "PREPARING THE FIRST FRAME…" : reel.status === "failed" ? "TRY THE REEL AGAIN →" : "CREATE MY 8-SECOND REEL →"}</button>{reel.error && <small>{reel.error}</small>}</div></div>}
+        {(reel.status === "none" || reel.status === "failed") && <div className="reel-empty"><div className="reel-phone-placeholder"><span>आ</span><i /><i /><i /></div><div><strong>{reel.status === "failed" ? "The first render needs another try." : "Your approved catalog image is ready to move."}</strong><p>Aava will reuse the approved image unchanged, keep movement minimal, exclude all generated lettering and add only a quiet felt-piano instrumental.</p><button onClick={() => void createReel()} disabled={starting}>{starting ? "PREPARING THE FIRST FRAME…" : reel.status === "failed" ? "TRY THE REEL AGAIN →" : "CREATE MY 8-SECOND REEL →"}</button>{reel.error && <small>{reel.error}</small>}</div></div>}
 
-        {rendering && <div className="reel-rendering"><div className="reel-render-preview">{reel.posterUrl ? <img src={reel.posterUrl} alt="Aava Reel opening frame" /> : <span>आ</span>}<i /></div><div><small>VIDEO GENERATION IN PROGRESS</small><h3>Aava is directing the motion.</h3><p>The garment, text, lighting and soundtrack are being rendered together. This can take a few minutes; you can safely return later.</p><div className="reel-progress"><span style={{ width: `${Math.max(6, reel.progress ?? 0)}%` }} /></div><b>{Math.round(reel.progress ?? 0)}%</b></div></div>}
+        {rendering && <div className="reel-rendering"><div className="reel-render-preview">{reel.posterUrl ? <img src={reel.posterUrl} alt="Aava Reel opening frame" /> : <span>आ</span>}<i /></div><div><small>VIDEO GENERATION IN PROGRESS</small><h3>Aava is directing the motion.</h3><p>The approved garment reference, restrained camera motion and soft piano soundtrack are being rendered together. This can take a few minutes; you can safely return later.</p><div className="reel-progress"><span style={{ width: `${Math.max(6, reel.progress ?? 0)}%` }} /></div><b>{Math.round(reel.progress ?? 0)}%</b></div></div>}
 
-        {reel.status === "ready" && reel.videoUrl && <div className="reel-ready"><div className="reel-video-wrap"><video src={reel.videoUrl} poster={reel.posterUrl ?? undefined} controls playsInline loop preload="metadata" /><span>8 SEC · 9:16 · WITH AUDIO</span></div><div className="reel-share-panel"><small>READY TO SHARE</small><h3>Your Reel is ready.</h3><p>Edit the prepared caption if you like. Aava never posts automatically—you make the final tap.</p><label><span>CAPTION & HASHTAGS</span><textarea value={shareCaption} onChange={(event) => setShareCaption(event.target.value)} maxLength={2_200} /><small>{shareCaption.length.toLocaleString("en-IN")} / 2,200</small></label><div className="reel-share-buttons"><button className="whatsapp" onClick={() => void share("whatsapp")}><span>◉</span> SHARE TO WHATSAPP</button><button className="instagram" onClick={() => void share("instagram")}><span>◎</span> SHARE TO INSTAGRAM</button></div><a href={reel.videoUrl} download>↓ Download MP4</a>{shareNotice && <p className="share-notice">✓ {shareNotice}</p>}</div></div>}
+        {reel.status === "ready" && reel.videoUrl && <div className="reel-ready"><div className="reel-video-wrap"><video src={reel.videoUrl} poster={reel.posterUrl ?? undefined} controls playsInline loop preload="metadata" /><span>8 SEC · 9:16 · SOFT PIANO</span></div><div className="reel-share-panel"><small>READY TO SHARE</small><h3>Your Reel is ready.</h3><p>The video stays text-free so no AI lettering can appear. Edit the exact English caption and price here before sharing. Aava never posts automatically—you make the final tap.</p><label><span>ENGLISH CAPTION & HASHTAGS</span><textarea value={shareCaption} onChange={(event) => setShareCaption(event.target.value)} maxLength={2_200} /><small>{shareCaption.length.toLocaleString("en-IN")} / 2,200</small></label><div className="reel-share-buttons"><button className="whatsapp" onClick={() => void share("whatsapp")}><span>◉</span> SHARE TO WHATSAPP</button><button className="instagram" onClick={() => void share("instagram")}><span>◎</span> SHARE TO INSTAGRAM</button></div><div className="reel-file-actions"><a href={reel.videoUrl} download>↓ Download MP4</a><button onClick={() => void createReel(true)} disabled={starting}>{starting ? "STARTING A CLEAN RENDER…" : "↻ Regenerate clean Reel"}</button></div>{shareNotice && <p className="share-notice">✓ {shareNotice}</p>}</div></div>}
         {reelError && <p className="capture-error" role="alert"><span>!</span>{reelError}</p>}
         <footer>Sharing opens your device&apos;s share sheet when supported. If an app cannot accept the video directly, Aava downloads it and copies the caption for you.</footer>
       </section>

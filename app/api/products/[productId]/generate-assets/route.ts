@@ -10,7 +10,7 @@ const requestSchema = z.object({
   language: z.string().trim().min(2).max(40).default("en-IN"),
   tone: z.string().trim().min(3).max(160).default("premium, warm and specific"),
   quality: z.enum(["standard", "hd"]).default("hd"),
-  fidelityThreshold: z.number().min(0.5).max(1).default(0.88),
+  fidelityThreshold: z.number().min(0.5).max(1).default(0.92),
   visualStyle: z.enum(["auto", ...visualStyles]).default("auto"),
 });
 const variants: ProductImageVariant[] = ["catalog", "lifestyle", "campaign"];

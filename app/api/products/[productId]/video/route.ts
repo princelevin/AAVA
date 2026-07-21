@@ -21,6 +21,7 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 const paramsSchema = z.object({ productId: z.string().uuid() });
+const requestSchema = z.object({ regenerate: z.boolean().default(false) });
 type ReelStatus = "queued" | "in_progress" | "ready" | "failed";
 type ReelRecord = {
   status: ReelStatus;
@@ -83,7 +84,10 @@ export async function POST(request: Request, context: { params: Promise<{ produc
   let taskId: string | undefined;
   let posterPath: string | undefined;
   try {
-    const { productId } = paramsSchema.parse(await context.params);
+    const [{ productId }, body] = await Promise.all([
+      context.params.then((params) => paramsSchema.parse(params)),
+      request.json().catch(() => ({})).then((value) => requestSchema.parse(value)),
+    ]);
     const businessId = await requireBusinessId(request);
     if (!process.env.OPENAI_API_KEY) return apiError("AI video generation is not configured.", 503);
     const [{ data: product, error: productError }, { data: approval, error: approvalError }, { data: images, error: imageError }] = await Promise.all([
@@ -102,7 +106,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
     const truth = asTruthRecord(product.truth_record);
     const generation = asRecord(truth.generation);
     const existing = reelFrom(generation.video);
-    if (existing && ["queued", "in_progress", "ready"].includes(existing.status)) {
+    if (existing && (["queued", "in_progress"].includes(existing.status) || (existing.status === "ready" && !body.regenerate))) {
       return NextResponse.json({ productId, reel: publicReel(existing), reused: true });
     }
     if (!truth.analysis) return apiError("The product profile is missing.", 409);
@@ -133,15 +137,14 @@ export async function POST(request: Request, context: { params: Promise<{ produc
       context: { safetyIdentifier: `aava-${businessId}` },
     });
 
-    posterPath = `${businessId}/${productId}/video/${crypto.randomUUID()}-poster.png`;
-    const { error: posterError } = await supabase.storage.from(AAVA_BUCKETS.generated).upload(posterPath, frame.bytes, { contentType: "image/png", cacheControl: "31536000", upsert: false });
+    const posterExtension = frame.mimeType === "image/jpeg" ? "jpg" : frame.mimeType === "image/webp" ? "webp" : "png";
+    posterPath = `${businessId}/${productId}/video/${crypto.randomUUID()}-poster.${posterExtension}`;
+    const { error: posterError } = await supabase.storage.from(AAVA_BUCKETS.generated).upload(posterPath, frame.bytes, { contentType: frame.mimeType, cacheControl: "31536000", upsert: false });
     if (posterError) throw posterError;
     const posterUrl = publicObjectUrl(supabase, AAVA_BUCKETS.generated, posterPath);
     const started = await startProductVideo({
-      referenceFrame: { bytes: frame.bytes, mimeType: "image/png" },
+      referenceFrame: { bytes: frame.bytes, mimeType: frame.mimeType },
       product: truth.analysis,
-      productName: product.name,
-      price,
       visualStyle,
     });
     const copy = shareCopy(product.name, price, asTextAssets(product.text_assets), product.suggested_keywords);
