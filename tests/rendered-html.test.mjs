@@ -106,8 +106,9 @@ test("keeps product imagery proportional and removes placeholder dashboard contr
   const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
   const dashboard = await readFile(new URL("../components/merchant-dashboard.tsx", import.meta.url), "utf8");
   assert.match(css, /Product media keeps its source ratio/);
-  assert.match(css, /\.customer-product-image img \{\s*width: 100%;\s*height: auto;\s*object-fit: contain;/);
-  assert.match(css, /\.customer-product-card:hover \.customer-product-image img \{ transform: none; \}/);
+  assert.match(css, /\.customer-product-image > img \{\s*width: 100%;\s*height: auto;\s*object-fit: contain;/);
+  assert.match(css, /\.customer-product-card:hover \.customer-product-image > img \{ transform: none; \}/);
+  assert.doesNotMatch(css, /\.customer-product-card:hover \.customer-product-image img/);
   assert.match(css, /\.catalog-image \{ position: relative; aspect-ratio: 1 \/ 2; overflow: hidden;/);
   assert.match(css, /\.catalog-sprite \{ position: absolute; top: -2%; width: auto; max-width: none; height: 104%; \}/);
   assert.match(css, /\.hero-photo img \{ position: relative; width: 100%; height: auto;/);
