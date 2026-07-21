@@ -484,9 +484,6 @@ h1, h2, .shop-brand strong { font-family: Georgia, "Times New Roman", serif; }
 .is-recording .audio-wave i:nth-child(even) { animation-delay: -.5s; }
 @keyframes wave { to { height: 25px; } }
 .voice-time { grid-column: 3; color: #8d8799; font: 600 8px ui-monospace, monospace; }
-.voice-playback { display: flex; align-items: center; gap: 9px; margin-top: 8px; }
-.voice-playback audio { width: 100%; height: 34px; }
-.voice-playback button { border: 0; background: none; color: #e59aa4; font-size: 8px; cursor: pointer; }
 .story-divider { display: flex; align-items: center; gap: 12px; margin: 22px 0; color: #676275; font-size: 7px; font-weight: 800; letter-spacing: .15em; }
 .story-divider::before, .story-divider::after { content: ""; height: 1px; flex: 1; background: #27283e; }
 .story-field { position: relative; display: grid; gap: 8px; }
@@ -872,9 +869,6 @@ button, a, input, textarea, select { touch-action: manipulation; }
   .voice-copy strong { font-size: 13px; }
   .voice-copy small { font-size: 10px; line-height: 1.45; }
   .voice-time { font-size: 10px; }
-  .voice-playback { flex-wrap: wrap; }
-  .voice-playback audio { flex: 1 1 250px; min-height: 44px; }
-  .voice-playback button { min-width: 70px; min-height: 44px; font-size: 11px; }
   .transcript-field { margin-top: 18px; }
   .story-field > span { font-size: 12px; }
   .transcript-status { font-size: 9px; }

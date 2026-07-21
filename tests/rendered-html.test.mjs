@@ -138,6 +138,16 @@ test("does not transcribe a merchant-reviewed transcript twice", async () => {
   assert.match(job, /const effectiveTranscript = sellerContext \?\? transcript/);
 });
 
+test("discards voice audio after transcription and submits only the editable transcript", async () => {
+  const capture = await readFile(new URL("../app/(merchant)/products/new/page.tsx", import.meta.url), "utf8");
+  assert.match(capture, /setVoiceCaptured\(true\)/);
+  assert.match(capture, /voiceNote: null/);
+  assert.match(capture, /Recording discarded/);
+  assert.doesNotMatch(capture, /formData\.append\("voiceNote"/);
+  assert.doesNotMatch(capture, /<audio controls/);
+  assert.doesNotMatch(capture, /voiceUrl/);
+});
+
 test("accepts browser recorder MIME types that include codec parameters", async () => {
   const files = [
     "../lib/audio.ts",

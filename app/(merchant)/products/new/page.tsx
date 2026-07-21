@@ -51,7 +51,7 @@ function recordingFilename(mimeType: string) {
 
 async function readApiResponse<T>(response: Response): Promise<T> {
   if (response.status === 413) {
-    throw new Error("The combined upload is larger than this site's safe limit. Aava already optimized the photos; remove the saved voice recording or one photo and try again.");
+    throw new Error("The photos are still larger than this site's safe limit after optimization. Remove one photo and try again.");
   }
   const body = await response.text();
   if (!body.trim()) {
@@ -80,8 +80,7 @@ export default function CaptureProductPage() {
   const linkedJobId = useRef<string | null | undefined>(undefined);
   const [previews, setPreviews] = useState<Preview[]>([]);
   const [description, setDescription] = useState("");
-  const [voiceNote, setVoiceNote] = useState<File | null>(null);
-  const [voiceUrl, setVoiceUrl] = useState("");
+  const [voiceCaptured, setVoiceCaptured] = useState(false);
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [voiceLanguage, setVoiceLanguage] = useState<MerchantLanguage>("en");
@@ -102,15 +101,14 @@ export default function CaptureProductPage() {
           return;
         }
         const draft = await readCaptureDraft();
-        if (!active || !draft || (!draft.photos.length && !draft.voiceNote && !draft.description)) return;
+        if (!active || !draft || (!draft.photos.length && !draft.description)) return;
         const requestedProduct = searchParams.get("restore");
         if (requestedProduct && draft.productId && requestedProduct !== draft.productId) return;
         setPreviews(draft.photos.map((file) => ({ file, url: URL.createObjectURL(file), id: crypto.randomUUID() })));
         setDescription(draft.description);
-        setVoiceNote(draft.voiceNote);
+        setVoiceCaptured(Boolean(draft.description.trim() && (draft.recordingSeconds > 0 || draft.voiceNote)));
         setVoiceLanguage(draft.voiceLanguage ?? "en");
         setRecordingSeconds(draft.recordingSeconds);
-        if (draft.voiceNote) setVoiceUrl(URL.createObjectURL(draft.voiceNote));
         idempotencyKey.current = draft.idempotencyKey;
         linkedProductId.current = draft.productId;
         linkedJobId.current = draft.analysisJobId;
@@ -126,11 +124,11 @@ export default function CaptureProductPage() {
   }, [searchParams]);
 
   useEffect(() => {
-    if (!draftReady || (!previews.length && !voiceNote && !description.trim())) return;
+    if (!draftReady || (!previews.length && !description.trim())) return;
     const timer = window.setTimeout(() => {
       void saveCaptureDraft({
         photos: previews.map((preview) => preview.file),
-        voiceNote,
+        voiceNote: null,
         description,
         recordingSeconds,
         voiceLanguage,
@@ -140,7 +138,7 @@ export default function CaptureProductPage() {
       }).catch(() => undefined);
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [description, draftReady, previews, recordingSeconds, voiceLanguage, voiceNote]);
+  }, [description, draftReady, previews, recordingSeconds, voiceLanguage]);
 
   useEffect(() => () => {
     recordingActiveRef.current = false;
@@ -239,6 +237,7 @@ export default function CaptureProductPage() {
       const result = await readApiResponse<TranscriptionResponse>(response);
       if (!response.ok || !result.text?.trim()) throw new Error(result.error ?? "Aava could not transcribe this recording.");
       setDescription(joinTranscript(transcriptBeforeRecordingRef.current, result.text));
+      setVoiceCaptured(true);
       setError("");
     } catch (transcriptionError) {
       setError(transcriptionError instanceof Error
@@ -295,18 +294,14 @@ export default function CaptureProductPage() {
           return;
         }
         const file = new File([blob], recordingFilename(mimeType), { type: mimeType });
-        if (voiceUrl) URL.revokeObjectURL(voiceUrl);
-        setVoiceNote(file);
-        setVoiceUrl(URL.createObjectURL(file));
         stream.getTracks().forEach((track) => track.stop());
         streamRef.current = null;
+        // The temporary recording is used only for transcription. It is not retained or submitted.
         void transcribeRecording(file);
       };
       setError("");
       setRecordingSeconds(0);
-      if (voiceUrl) URL.revokeObjectURL(voiceUrl);
-      setVoiceNote(null);
-      setVoiceUrl("");
+      setVoiceCaptured(false);
       recordingActiveRef.current = true;
       // Emitting small chunks is more reliable on mobile Safari and Chrome.
       recorder.start(1_000);
@@ -318,21 +313,11 @@ export default function CaptureProductPage() {
     }
   }
 
-  function removeVoice() {
-    if (voiceUrl) URL.revokeObjectURL(voiceUrl);
-    setVoiceNote(null);
-    setVoiceUrl("");
-    setRecordingSeconds(0);
-    setLiveCaptionStatus("idle");
-  }
-
   async function startFresh() {
     previews.forEach((preview) => URL.revokeObjectURL(preview.url));
-    if (voiceUrl) URL.revokeObjectURL(voiceUrl);
     await clearCaptureDraft().catch(() => undefined);
     setPreviews([]);
-    setVoiceNote(null);
-    setVoiceUrl("");
+    setVoiceCaptured(false);
     setDescription("");
     setRecordingSeconds(0);
     setVoiceLanguage("en");
@@ -350,7 +335,7 @@ export default function CaptureProductPage() {
       setError("Add at least one clear product photo.");
       return;
     }
-    if (!voiceNote && !description.trim()) {
+    if (!description.trim()) {
       setError("Record a voice note or type a short product description.");
       return;
     }
@@ -360,7 +345,7 @@ export default function CaptureProductPage() {
     try {
       await saveCaptureDraft({
         photos: previews.map((preview) => preview.file),
-        voiceNote,
+        voiceNote: null,
         description,
         recordingSeconds,
         voiceLanguage,
@@ -369,19 +354,18 @@ export default function CaptureProductPage() {
         analysisJobId: linkedJobId.current,
       }).catch(() => undefined);
       const fixedFieldsBytes = new Blob([description.trim(), voiceLanguage]).size + MULTIPART_HEADROOM_BYTES;
-      const photoBudget = SAFE_HOSTED_REQUEST_BYTES - (voiceNote?.size ?? 0) - fixedFieldsBytes;
+      const photoBudget = SAFE_HOSTED_REQUEST_BYTES - fixedFieldsBytes;
       if (photoBudget < previews.length * 300_000) {
-        throw new Error("The voice recording and photos are too large for one upload. Keep the editable transcript, remove the recording, and try again—the transcript is all Aava needs for analysis.");
+        throw new Error("These photos need more upload space than the site allows. Remove one photo and try again.");
       }
       const uploadPhotos = await optimizeProductPhotos(previews.map((preview) => preview.file), photoBudget);
-      const uploadBytes = uploadPhotos.reduce((sum, file) => sum + file.size, voiceNote?.size ?? 0) + fixedFieldsBytes;
+      const uploadBytes = uploadPhotos.reduce((sum, file) => sum + file.size, 0) + fixedFieldsBytes;
       if (uploadBytes > SAFE_HOSTED_REQUEST_BYTES) {
-        throw new Error("Aava could not reduce this upload enough. Remove one photo or the saved voice recording, then try again.");
+        throw new Error("Aava could not reduce these photos enough. Remove one photo and try again.");
       }
 
       const formData = new FormData();
       uploadPhotos.forEach((file) => formData.append("photos", file));
-      if (voiceNote) formData.append("voiceNote", voiceNote);
       if (description.trim()) formData.append("sellerContext", description.trim());
       formData.append("language", voiceLanguage);
       const response = await fetch("/api/products/intake", {
@@ -395,7 +379,7 @@ export default function CaptureProductPage() {
       linkedJobId.current = result.analysisJobId;
       await saveCaptureDraft({
         photos: previews.map((preview) => preview.file),
-        voiceNote,
+        voiceNote: null,
         description,
         recordingSeconds,
         voiceLanguage,
@@ -411,7 +395,7 @@ export default function CaptureProductPage() {
     }
   }
 
-  const canSubmit = previews.length > 0 && Boolean(voiceNote || description.trim()) && !recording && !transcribing && !submitting;
+  const canSubmit = previews.length > 0 && Boolean(description.trim()) && !recording && !transcribing && !submitting;
 
   const transcriptStatus = recording
     ? liveCaptionStatus === "live"
@@ -419,7 +403,7 @@ export default function CaptureProductPage() {
       : "RECORDING · The final transcript will appear when you stop"
     : transcribing
       ? "WHISPER IS POLISHING YOUR TRANSCRIPT…"
-      : voiceNote
+      : voiceCaptured
         ? "TRANSCRIPT READY · Edit anything Aava misheard"
         : "RECORD OR TYPE · Add the details Aava should know";
 
@@ -437,7 +421,7 @@ export default function CaptureProductPage() {
         <p>Use natural phone photos. Aava will study the garment, listen to your story, and build the listing.</p>
       </section>
 
-      {restored && <div className="capture-restored" role="status"><span>↺</span><div><strong>Your capture was restored</strong><small>Photos, voice note and typed details are still here.</small></div><button onClick={startFresh}>Start fresh</button></div>}
+      {restored && <div className="capture-restored" role="status"><span>↺</span><div><strong>Your capture was restored</strong><small>Photos and the editable transcript are still here.</small></div><button onClick={startFresh}>Start fresh</button></div>}
 
       <div className="capture-workspace">
         <section className="capture-photos" aria-labelledby="photo-heading">
@@ -498,7 +482,7 @@ export default function CaptureProductPage() {
                   type="button"
                   className={voiceLanguage === language ? "active" : ""}
                   aria-pressed={voiceLanguage === language}
-                  disabled={recording || transcribing || Boolean(voiceNote)}
+                  disabled={recording || transcribing}
                   onClick={() => setVoiceLanguage(language)}
                   key={language}
                 >
@@ -509,15 +493,14 @@ export default function CaptureProductPage() {
           </div>
 
           <div className={recording ? "voice-recorder is-recording" : "voice-recorder"}>
-            <button className="record-or-stop" onClick={toggleRecording} disabled={transcribing} aria-label={recording ? "Stop recording" : "Record voice note"}><i /></button>
+            <button className="record-or-stop" onClick={toggleRecording} disabled={transcribing} aria-label={recording ? "Stop recording" : voiceCaptured ? "Record another voice note" : "Record voice note"}><i /></button>
             <div className="voice-copy">
-              <strong>{recording ? "Listening to you…" : transcribing ? "Turning voice into text…" : voiceNote ? "Voice note ready" : "Record a voice note"}</strong>
-              <small>{recording ? `Speak naturally in ${merchantLanguages[voiceLanguage].label}, then tap the square` : transcribing ? `Whisper is transcribing in ${merchantLanguages[voiceLanguage].label}` : voiceNote ? `${formatTime(recordingSeconds)} · ${merchantLanguages[voiceLanguage].label} transcript ready to edit below` : voiceLanguage === "te" ? "తెలుగులో సహజంగా మాట్లాడండి" : "Speak naturally in English"}</small>
+              <strong>{recording ? "Listening to you…" : transcribing ? "Turning voice into text…" : voiceCaptured ? "Transcript ready" : "Record a voice note"}</strong>
+              <small>{recording ? `Speak naturally in ${merchantLanguages[voiceLanguage].label}, then tap the square` : transcribing ? `Whisper is transcribing in ${merchantLanguages[voiceLanguage].label}` : voiceCaptured ? `${formatTime(recordingSeconds)} · Recording discarded · Edit the transcript below` : voiceLanguage === "te" ? "తెలుగులో సహజంగా మాట్లాడండి" : "Speak naturally in English"}</small>
             </div>
             <div className="audio-wave" aria-hidden="true">{Array.from({ length: 16 }).map((_, index) => <i key={index} />)}</div>
             <span className="voice-time">{formatTime(recordingSeconds)}</span>
           </div>
-          {voiceUrl && <div className="voice-playback"><audio controls src={voiceUrl}>Your browser does not support audio playback.</audio><button onClick={removeVoice}>Remove</button></div>}
 
           <label className={recording ? "story-field transcript-field is-live" : "story-field transcript-field"}>
             <span>Editable transcript</span>
