@@ -64,6 +64,16 @@ test("keeps Supabase operations scoped to the supplied schema", async () => {
   assert.doesNotMatch(source, /product_media|product_ai_analyses|product_listing_versions|product_price_versions|product_ingestion_jobs|merchant_content_reviews|product-media|product-audio|storefront-media/);
 });
 
+test("passes dashboard product IDs into the merchant workflow reliably", async () => {
+  const dashboard = await readFile(new URL("../components/merchant-dashboard.tsx", import.meta.url), "utf8");
+  const workflow = await readFile(new URL("../app/(merchant)/products/[productId]/page.tsx", import.meta.url), "utf8");
+  assert.match(dashboard, /href=\{`\/products\/\$\{product\.id\}`\}/);
+  assert.match(workflow, /usePathname/);
+  assert.ok(workflow.includes("pathname.match(/^\\/products\\/([^/?#]+)/)"));
+  assert.match(workflow, /if \(!productId\) throw new Error\("This product link is missing a valid product ID\."\)/);
+  assert.match(workflow, /result\.product\.status === "published"/);
+});
+
 test("handles empty API responses without exposing a JSON parser error", async () => {
   const source = await readFile(new URL("../app/(merchant)/products/new/page.tsx", import.meta.url), "utf8");
   assert.match(source, /readApiResponse/);

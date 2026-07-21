@@ -3,7 +3,7 @@
 /* eslint-disable @next/next/no-img-element */
 
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { clearCaptureDraftForProduct } from "@/lib/client/capture-draft";
 
@@ -105,6 +105,25 @@ type PricingResponse = {
   error?: string;
 };
 
+const productIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function resolveProductId(routeValue: string | string[] | undefined, pathname: string) {
+  const routeProductId = Array.isArray(routeValue) ? routeValue[0] : routeValue;
+  const pathProductId = pathname.match(/^\/products\/([^/?#]+)/)?.[1];
+
+  for (const candidate of [routeProductId, pathProductId]) {
+    if (!candidate) continue;
+    try {
+      const decoded = decodeURIComponent(candidate);
+      if (productIdPattern.test(decoded)) return decoded;
+    } catch {
+      // Keep checking the remaining route source when a malformed URL is opened.
+    }
+  }
+
+  return "";
+}
+
 function persistedDecisions(workflow: WorkflowData) {
   const decisions: Record<string, ReviewChoice> = {};
   if (workflow.analysis?.review_status === "approved" || workflow.analysis?.review_status === "rejected") decisions[`analysis:${workflow.analysis.id}`] = workflow.analysis.review_status;
@@ -134,7 +153,9 @@ function Brand() {
 }
 
 export default function ProductWorkflowPage() {
-  const { productId } = useParams<{ productId: string }>();
+  const routeParams = useParams<{ productId?: string | string[] }>();
+  const pathname = usePathname();
+  const productId = resolveProductId(routeParams?.productId, pathname);
   const searchParams = useSearchParams();
   const jobId = searchParams.get("jobId");
   const reviewRequestId = useRef(crypto.randomUUID());
@@ -158,6 +179,7 @@ export default function ProductWorkflowPage() {
   const [publishedSku, setPublishedSku] = useState("");
 
   async function loadWorkflow(setNextPhase = true) {
+    if (!productId) throw new Error("This product link is missing a valid product ID.");
     const statusQuery = jobId ? `?jobId=${encodeURIComponent(jobId)}` : "";
     const response = await fetch(`/api/products/${productId}/workflow${statusQuery}`, { cache: "no-store" });
     const result = await response.json() as WorkflowData & { error?: string };
@@ -627,5 +649,6 @@ function PublishedView({ productId, title, sku, initialReel }: { productId: stri
 }
 
 function ErrorView({ error, productId }: { error: string; productId: string }) {
-  return <section className="workflow-error-page"><span>!</span><p className="capture-kicker"><i /> WORKFLOW PAUSED</p><h1>Your product is safe.</h1><p>{error}</p><div><Link href={`/products/new?restore=${encodeURIComponent(productId)}`}>Back to your capture</Link><Link href="/dashboard">Back to dashboard</Link></div></section>;
+  const invalidLink = !productId || error.toLowerCase().includes("invalid product id") || error.toLowerCase().includes("product link");
+  return <section className="workflow-error-page"><span>!</span><p className="capture-kicker"><i /> {invalidLink ? "PRODUCT LINK ERROR" : "WORKFLOW PAUSED"}</p><h1>{invalidLink ? "We couldn’t open this product." : "Your product is safe."}</h1><p>{invalidLink ? "The link did not contain a valid product ID. No product data was changed." : error}</p><div>{productId && <Link href={`/products/new?restore=${encodeURIComponent(productId)}`}>Back to your capture</Link>}<Link href="/dashboard">Back to dashboard</Link></div></section>;
 }
