@@ -47,6 +47,7 @@ export default function DashboardPage() {
   const [filter, setFilter] = useState<ProductFilter>("all");
   const [search, setSearch] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
+  const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -91,6 +92,34 @@ export default function DashboardPage() {
   const ownerName = profile?.ownerName ?? "Merchant";
   const boutiqueName = profile?.boutiqueName ?? "Your boutique";
   const storefrontHref = profile ? `/shop?storefront=${encodeURIComponent(profile.storefrontSlug)}` : "/shop";
+
+  async function deleteProduct(product: DashboardProduct) {
+    if (!window.confirm(`Delete “${product.title}”? This permanently removes the product and its stored media.`)) return;
+    setDeletingProductId(product.id);
+    setError("");
+    try {
+      const response = await fetch(`/api/products/${product.id}`, { method: "DELETE" });
+      const result = await response.json().catch(() => ({})) as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "This product could not be deleted.");
+      setData((current) => {
+        if (!current) return current;
+        const remaining = current.products.filter((item) => item.id !== product.id);
+        return {
+          ...current,
+          products: remaining,
+          metrics: {
+            published: remaining.filter((item) => item.status === "published").length,
+            inProgress: remaining.filter((item) => inProgressStatuses.has(item.status)).length,
+            total: remaining.length,
+          },
+        };
+      });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "This product could not be deleted.");
+    } finally {
+      setDeletingProductId(null);
+    }
+  }
 
   return (
     <div className="dashboard-shell">
@@ -170,7 +199,7 @@ export default function DashboardPage() {
             {loading && <div className="dashboard-product-grid" aria-label="Loading products">{Array.from({ length: 3 }).map((_, index) => <div className="dashboard-product-skeleton" key={index}><span /><i /><i /></div>)}</div>}
             {!loading && !error && data?.metrics.total === 0 && <EmptyCatalog boutiqueName={boutiqueName} />}
             {!loading && !error && data && data.metrics.total > 0 && visibleProducts.length === 0 && <div className="dashboard-empty-state"><span>◇</span><h3>No products match this view.</h3><p>Try another search or change the status filter.</p><button onClick={() => { setSearch(""); setFilter("all"); }}>Clear filters</button></div>}
-            {!loading && !error && visibleProducts.length > 0 && <ProductGrid products={visibleProducts} />}
+            {!loading && !error && visibleProducts.length > 0 && <ProductGrid products={visibleProducts} deletingProductId={deletingProductId} onDelete={deleteProduct} />}
           </section>
         </div>
       </main>
@@ -186,13 +215,16 @@ function ProductMiniature({ product }: { product: DashboardProduct }) {
   return <div className="dashboard-mini-product"><ProductMedia src={product.imageUrl} alt={product.title} fallback={<span>आ</span>} /><div><strong>{product.title}</strong><small>{titleCase(product.category)} · {money(product.price)}</small></div></div>;
 }
 
-function ProductGrid({ products }: { products: DashboardProduct[] }) {
+function ProductGrid({ products, deletingProductId, onDelete }: { products: DashboardProduct[]; deletingProductId: string | null; onDelete: (product: DashboardProduct) => void }) {
   return <div className="dashboard-product-grid">{products.map((product) => (
     <article className="dashboard-product-card" key={product.id}>
       <Link className="dashboard-product-media" href={`/products/${product.id}`} aria-label={`Open ${product.title}`}>
         <ProductMedia className={product.status === "published" ? "catalog-card-image" : "pending-card-image"} src={product.imageUrl} alt={product.title} fallback={<div><span>आ</span><small>Image not added yet</small></div>} />
         <b className={product.status === "published" ? "published" : "progress"}>{titleCase(product.status)}</b>
       </Link>
+      <button className="dashboard-product-delete" type="button" disabled={deletingProductId === product.id} onClick={() => onDelete(product)} aria-label={`Delete ${product.title}`}>
+        {deletingProductId === product.id ? "Deleting…" : "Delete"}
+      </button>
       <div className="dashboard-product-copy"><div><h3>{product.title}</h3><p>{[product.fabric, product.color, titleCase(product.category)].filter(Boolean).join(" · ")}</p></div><strong>{money(product.price)}</strong></div>
       <footer><span>{product.stockQuantity} {product.stockQuantity === 1 ? "piece" : "pieces"}</span><Link href={`/products/${product.id}`}>{product.status === "published" ? "View" : "Continue"} →</Link></footer>
     </article>

@@ -298,3 +298,18 @@ test("uses Supabase Auth sessions as the tenant boundary", async () => {
   assert.match(source, /supabase\.auth\.getUser/);
   assert.doesNotMatch(source, /x-aava-business-id/);
 });
+
+test("lets a signed-in merchant delete only their own product and stored media", async () => {
+  const route = await readFile(new URL("../app/api/products/[productId]/route.ts", import.meta.url), "utf8");
+  const dashboard = await readFile(new URL("../components/merchant-dashboard.tsx", import.meta.url), "utf8");
+  assert.match(route, /export async function DELETE/);
+  assert.match(route, /requireBusinessId\(request\)/);
+  assert.match(route, /\.eq\("business_id", businessId\)/);
+  assert.match(route, /AAVA_BUCKETS\.originals/);
+  assert.match(route, /AAVA_BUCKETS\.generated/);
+  assert.match(route, /AAVA_BUCKETS\.audio/);
+  assert.match(route, /\.from\(AAVA_TABLES\.products\)[\s\S]*?\.delete\(\)/);
+  assert.match(dashboard, /method: "DELETE"/);
+  assert.match(dashboard, /window\.confirm/);
+  assert.match(dashboard, /dashboard-product-delete/);
+});

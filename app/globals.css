@@ -1301,6 +1301,33 @@ body,
 }
 .dashboard-product-skeleton > span { aspect-ratio: 1 / 2; }
 [data-theme="light"] .dashboard-product-media > .pending-card-image { background: #e9dfd1; }
+.dashboard-product-card { position: relative; }
+.dashboard-product-delete {
+  position: absolute;
+  z-index: 4;
+  top: 9px;
+  right: 9px;
+  min-width: 48px;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 999px;
+  background: rgba(11,12,30,.82);
+  color: #f0d6d8;
+  font-size: 6px;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+.dashboard-product-delete:hover { border-color: rgba(239,120,133,.58); background: rgba(82,31,43,.9); color: #ffd9dd; }
+.dashboard-product-delete:focus-visible { outline: 2px solid #ef7885; outline-offset: 2px; }
+.dashboard-product-delete:disabled { cursor: wait; opacity: .65; }
+[data-theme="light"] .dashboard-product-delete { border-color: rgba(92,54,58,.2); background: rgba(255,253,248,.9); color: #8a3944; }
+@media (max-width: 760px) {
+  .dashboard-product-delete { min-width: 64px; min-height: 44px; font-size: 8px; }
+}
 
 /* Native controls must inherit the active light palette, including mobile and autofill states. */
 [data-theme="light"] {
