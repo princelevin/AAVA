@@ -12,8 +12,11 @@ import { merchantLanguages, type MerchantLanguage } from "@/lib/language";
 
 const MAX_PHOTOS = 6;
 const MAX_SOURCE_PHOTO_BYTES = 25 * 1024 * 1024;
-const SAFE_HOSTED_REQUEST_BYTES = 4_000_000;
-const MULTIPART_HEADROOM_BYTES = 200_000;
+// The hosted worker rejects multipart bodies at roughly 2 MiB. Keep enough
+// headroom for form boundaries and the editable transcript.
+const SAFE_HOSTED_REQUEST_BYTES = 1_850_000;
+const MULTIPART_HEADROOM_BYTES = 100_000;
+const MIN_PHOTO_BUDGET_BYTES = 240_000;
 const NETWORK_RETRY_DELAY_MS = 1_200;
 
 type Preview = { file: File; url: string; id: string };
@@ -374,7 +377,7 @@ export default function CaptureProductPage() {
       }).catch(() => undefined);
       const fixedFieldsBytes = new Blob([description.trim(), voiceLanguage]).size + MULTIPART_HEADROOM_BYTES;
       const photoBudget = SAFE_HOSTED_REQUEST_BYTES - fixedFieldsBytes;
-      if (photoBudget < previews.length * 300_000) {
+      if (photoBudget < previews.length * MIN_PHOTO_BUDGET_BYTES) {
         throw new Error("These photos need more upload space than the site allows. Remove one photo and try again.");
       }
       const uploadPhotos = await optimizeProductPhotos(previews.map((preview) => preview.file), photoBudget);

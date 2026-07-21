@@ -1,5 +1,7 @@
 const DEFAULT_MAX_EDGE = 2_048;
 const MIN_EDGE = 960;
+const MIN_TARGET_BYTES = 240_000;
+const MAX_TARGET_BYTES = 550_000;
 const JPEG_QUALITIES = [0.86, 0.78, 0.7, 0.62, 0.54, 0.46];
 
 type DecodedImage = {
@@ -112,7 +114,7 @@ export async function optimizeProductPhoto(file: File, targetBytes: number) {
 
 export async function optimizeProductPhotos(files: File[], totalBudgetBytes: number) {
   if (!files.length) return [];
-  const targetBytes = Math.max(300_000, Math.min(700_000, Math.floor(totalBudgetBytes / files.length)));
+  const targetBytes = Math.max(MIN_TARGET_BYTES, Math.min(MAX_TARGET_BYTES, Math.floor(totalBudgetBytes / files.length)));
   const optimized: File[] = [];
   for (const file of files) optimized.push(await optimizeProductPhoto(file, targetBytes));
   return optimized;

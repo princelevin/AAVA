@@ -9,9 +9,9 @@ export const runtime = "nodejs";
 const MAX_PHOTOS = 6;
 const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
-// The public Sites worker rejects multipart requests near 5 MB before this route runs.
+// The Sites worker rejects multipart requests at roughly 2 MiB before this route runs.
 // Keep the application limit aligned with the browser optimizer and leave room for form boundaries.
-const MAX_TOTAL_BYTES = 4_000_000;
+const MAX_TOTAL_BYTES = 1_850_000;
 const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const EXTENSIONS: Record<string, string> = {
   "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
     }
     if (hasVoiceNote && (!voiceMimeType || !AAVA_AUDIO_MIME_TYPES.has(voiceMimeType) || voiceNote.size > MAX_AUDIO_BYTES)) return apiError("Use an M4A, MP3, WAV or WebM voice note under 25 MB.", 400);
     const totalBytes = photos.reduce((sum, photo) => sum + photo.size, hasVoiceNote ? voiceNote.size : 0);
-    if (totalBytes > MAX_TOTAL_BYTES) return apiError("The combined upload must be smaller than 4 MB. Aava optimizes product photos automatically before upload.", 413);
+    if (totalBytes > MAX_TOTAL_BYTES) return apiError("The combined upload must be smaller than 1.85 MB. Aava optimizes product photos automatically before upload.", 413);
 
     const { data: product, error: productError } = await supabase.from(AAVA_TABLES.products).insert({
       business_id: businessId,

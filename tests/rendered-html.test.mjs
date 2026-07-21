@@ -105,10 +105,12 @@ test("optimizes multi-photo capture uploads below the hosted request limit", asy
   const capture = await readFile(new URL("../app/(merchant)/products/new/page.tsx", import.meta.url), "utf8");
   const intake = await readFile(new URL("../app/api/products/intake/route.ts", import.meta.url), "utf8");
   const optimizer = await readFile(new URL("../lib/client/product-photo-upload.ts", import.meta.url), "utf8");
-  assert.match(capture, /SAFE_HOSTED_REQUEST_BYTES = 4_000_000/);
-  assert.match(intake, /MAX_TOTAL_BYTES = 4_000_000/);
+  assert.match(capture, /SAFE_HOSTED_REQUEST_BYTES = 1_850_000/);
+  assert.match(capture, /MIN_PHOTO_BUDGET_BYTES = 240_000/);
+  assert.match(intake, /MAX_TOTAL_BYTES = 1_850_000/);
   assert.match(capture, /optimizeProductPhotos/);
   assert.match(optimizer, /DEFAULT_MAX_EDGE = 2_048/);
+  assert.match(optimizer, /MAX_TARGET_BYTES = 550_000/);
   assert.match(optimizer, /targetBytes/);
   assert.match(optimizer, /image\/jpeg/);
 });
