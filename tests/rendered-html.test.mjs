@@ -33,6 +33,9 @@ test("provides one persistent light and dark theme across every app surface", as
   assert.match(layout, /localStorage\.getItem\("aava-theme"\)/);
   assert.match(layout, /data-theme="dark"/);
   assert.match(toggle, /document\.documentElement\.dataset\.theme = theme/);
+  assert.match(toggle, /useSyncExternalStore/);
+  assert.match(toggle, /getServerThemeSnapshot/);
+  assert.doesNotMatch(toggle, /useState<Theme>/);
   assert.match(toggle, /localStorage\.setItem\(storageKey, nextTheme\)/);
   assert.match(toggle, /aria-label=\{`Switch to \$\{nextTheme\} theme`\}/);
   assert.match(css, /:root\[data-theme="light"\]/);
@@ -256,6 +259,12 @@ test("renders editable controls in the light theme instead of retaining dark fie
   assert.match(css, /\[data-theme="light"\] :is\([\s\S]*?textarea,[\s\S]*?select[\s\S]*?background-color: #fffdf8 !important;/);
   assert.match(css, /-webkit-text-fill-color: #211d30/);
   assert.match(css, /select option \{ background: #fffdf8; color: #211d30; \}/);
+  assert.match(css, /Composite, semantic, and native states need the same complete theme treatment/);
+  assert.match(css, /\.target-modal label>div, \.cost-row label>div, \.delivery-toggle>div/);
+  assert.match(css, /\.delivery-toggle button\.selected/);
+  assert.match(css, /\.reject-feedback \{[\s\S]*?background-color: #fff8f7 !important;/);
+  assert.match(css, /:is\(input, textarea, select\):disabled/);
+  assert.match(css, /\.weekly-focus-card input\[type="checkbox"\]/);
 });
 
 test("prepares an approval-gated vertical product Reel for merchant-controlled sharing", async () => {

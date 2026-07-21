@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 type Theme = "dark" | "light";
 
@@ -12,11 +12,21 @@ function applyTheme(theme: Theme) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#070817" : "#f7f2e8");
 }
 
+function subscribeTheme(onStoreChange: () => void) {
+  window.addEventListener("aava-theme-change", onStoreChange);
+  return () => window.removeEventListener("aava-theme-change", onStoreChange);
+}
+
+function getThemeSnapshot(): Theme {
+  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+}
+
+function getServerThemeSnapshot(): Theme {
+  return "dark";
+}
+
 export function ThemeToggle() {
-  const [theme, setTheme] = useState<Theme>(() => {
-    if (typeof document === "undefined") return "dark";
-    return document.documentElement.dataset.theme === "light" ? "light" : "dark";
-  });
+  const theme = useSyncExternalStore(subscribeTheme, getThemeSnapshot, getServerThemeSnapshot);
 
   useEffect(() => {
     applyTheme(theme);
@@ -24,12 +34,13 @@ export function ThemeToggle() {
 
   function toggleTheme() {
     const nextTheme: Theme = theme === "dark" ? "light" : "dark";
-    setTheme(nextTheme);
+    applyTheme(nextTheme);
     try {
       window.localStorage.setItem(storageKey, nextTheme);
     } catch {
       // The theme still works for this visit when storage is unavailable.
     }
+    window.dispatchEvent(new Event("aava-theme-change"));
   }
 
   const nextTheme = theme === "dark" ? "light" : "dark";
