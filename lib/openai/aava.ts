@@ -833,6 +833,7 @@ export async function createProductVideoReferenceFrame(options: {
   productName: string;
   price?: number | null;
   visualStyle?: string | null;
+  sourceKind?: "approved_catalog" | "merchant_original";
   context?: AavaRequestContext;
 }) {
   const approvedImage = options.approvedImage;
@@ -850,12 +851,15 @@ export async function createProductVideoReferenceFrame(options: {
     bytes = approvedImage.bytes;
     mimeType = approvedImage.mimeType;
   }
-  const prompt = "Reuse the merchant-approved catalog image without a generative image edit so its colors, zari, border, pallu, motifs and drape remain unchanged.";
+  const sourceKind = options.sourceKind ?? "approved_catalog";
+  const prompt = sourceKind === "merchant_original"
+    ? "Reuse the merchant's original product photo without a generative image edit so the authentic colors, zari, border, pallu, motifs and weave remain the video source of truth."
+    : "Reuse the merchant-approved catalog image without a generative image edit so its colors, zari, border, pallu, motifs and drape remain unchanged.";
   return {
     bytes,
     mimeType,
     prompt,
-    model: "approved-catalog-source",
+    model: sourceKind === "merchant_original" ? "merchant-original-source" : "approved-catalog-source",
   };
 }
 
@@ -864,14 +868,19 @@ export async function startProductVideo(options: {
   product: ProductKnowledge;
   visualStyle?: string | null;
 }) {
+  const category = typeof options.product.category === "string" ? options.product.category : "other";
+  const tactileRevealDirection = category === "saree"
+    ? "Recompose the saree as a tactile product-detail film: broad, even pleats arranged on a soft warm-ivory textile surface, viewed from overhead or a gentle near-overhead angle. Keep the motif field and the complete true border visible together. Use one continuous, very slow diagonal camera glide. Near the middle, one natural hand may enter briefly from the frame edge to lift or unfold one layer and reveal the true pallu or contrast panel, then leave. If that reveal cannot be made without changing the saree, omit the hand and use camera motion only."
+    : "Create an intimate tactile product-detail film on a soft warm-ivory textile surface. Use one continuous, very slow overhead or near-overhead camera glide across the garment, showing its construction, texture and defining details clearly. One natural hand may briefly reveal a real edge, panel, sleeve or dupatta only when it can do so without changing the product; otherwise use camera motion only.";
   const prompt = [
     "Create an 8-second, 9:16 premium Instagram Reel / WhatsApp Status from this exact merchant-approved catalog image.",
-    "Treat the garment and mannequin as a locked reference object. Preserve the exact colors, border band sequence, pallu, motifs, zari, weave, embroidery, embellishments, silhouette, drape and proportions in every frame. Do not invent, remove, recolor, morph or restyle any product detail.",
-    "Use one calm continuous commercial-fashion shot: an extremely slow, stable camera push-in only. Keep the fabric itself almost still so borders and motifs do not swim or change. Keep the full product readable and never crop important borders, hems, sleeves, dupattas or pallus.",
-    `Maintain the ${options.visualStyle || "elegant premium"} art direction, controlled warm highlights, deep navy/plum studio atmosphere and refined editorial finish.`,
+    "The merchant's product is the absolute source of truth and wins over every style instruction. Preserve the exact colors, border band sequence, pallu, motifs, zari, weave, embroidery, embellishments, edge colours and proportions in every frame. Do not invent, remove, recolor, morph, simplify or restyle any product detail. Never let a motif swim, flicker or change between frames.",
+    tactileRevealDirection,
+    "Match the supplied premium-reference feeling: simple, intimate and tactile rather than cinematic or busy. Use soft directional window sunlight, warm natural highlights, gentle real shadows and a restrained neutral set. The cloth fills most of the vertical frame. Avoid a mannequin spin, model walk, dark theatrical set, elaborate room, excessive props or glossy ad effects.",
+    `Let the merchant's ${options.visualStyle || "elegant premium"} direction influence only the subtle warmth and mood; it must not change the product, composition discipline or quiet pace.`,
     "Absolutely no visible text of any kind: no letters, words, numerals, currency symbols, captions, lower thirds, subtitles, logos, labels, signs or watermarks. Do not invent decorative glyphs or pseudo-writing. The app supplies the exact English caption separately.",
     "Audio: use an original soft solo felt-piano instrumental with a slow, sparse, elegant melody and a very quiet neutral ambient bed. No vocals, lyrics, chanting, folk instruments, tanpura, santoor, bansuri, tabla, drums or percussion. No recognizable or copyrighted melody. Keep the music subtle, calm and premium.",
-    "Do not add people or human faces. No cuts, no jumpy motion, no camera shake, no flashing lights and no distracting props.",
+    "No person, face, body, jewellery or clothing is visible; only the optional single hand described above may enter briefly. Use one shot with no cuts, jumpy motion, camera shake, speed ramps, transitions, flashing lights or distracting props.",
     `Verified product understanding: ${compactJson(options.product, 3_000)}`,
   ].join("\n\n").slice(0, 10_000);
 

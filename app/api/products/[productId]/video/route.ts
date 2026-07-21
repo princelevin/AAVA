@@ -93,7 +93,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
     const [{ data: product, error: productError }, { data: approval, error: approvalError }, { data: images, error: imageError }] = await Promise.all([
       supabase.from(AAVA_TABLES.products).select("id, business_id, name, selling_price, status, truth_record, text_assets, suggested_keywords").eq("id", productId).eq("business_id", businessId).maybeSingle(),
       supabase.from(AAVA_TABLES.approvals).select("merchant_decision").eq("product_id", productId).order("created_at", { ascending: false }).limit(1).maybeSingle(),
-      supabase.from(AAVA_TABLES.images).select("id, url, image_type, display_order").eq("product_id", productId).neq("image_type", "original").order("display_order", { ascending: true }),
+      supabase.from(AAVA_TABLES.images).select("id, url, image_type, display_order").eq("product_id", productId).order("display_order", { ascending: true }),
     ]);
     if (productError) throw productError;
     if (approvalError) throw approvalError;
@@ -110,8 +110,11 @@ export async function POST(request: Request, context: { params: Promise<{ produc
       return NextResponse.json({ productId, reel: publicReel(existing), reused: true });
     }
     if (!truth.analysis) return apiError("The product profile is missing.", 409);
-    const approvedImage = images?.find((image) => image.image_type === "catalog") ?? images?.[0];
+    const approvedImage = images?.find((image) => image.image_type === "catalog") ?? images?.find((image) => image.image_type !== "original");
     if (!approvedImage) return apiError("An approved generated image is required before creating a Reel.", 409);
+    const merchantOriginal = images?.find((image) => image.image_type === "original");
+    const useMerchantOriginal = truth.analysis.category === "saree" && Boolean(merchantOriginal);
+    const videoSource = useMerchantOriginal && merchantOriginal ? merchantOriginal : approvedImage;
 
     const { data: task, error: taskError } = await supabase.from(AAVA_TABLES.tasks).insert({
       product_id: productId,
@@ -122,8 +125,9 @@ export async function POST(request: Request, context: { params: Promise<{ produc
     if (taskError) throw taskError;
     taskId = task.id;
 
-    const approvedPath = storagePathFromPublicUrl(approvedImage.url, AAVA_BUCKETS.generated);
-    const { data: approvedBlob, error: downloadError } = await supabase.storage.from(AAVA_BUCKETS.generated).download(approvedPath);
+    const sourceBucket = videoSource.image_type === "original" ? AAVA_BUCKETS.originals : AAVA_BUCKETS.generated;
+    const approvedPath = storagePathFromPublicUrl(videoSource.url, sourceBucket);
+    const { data: approvedBlob, error: downloadError } = await supabase.storage.from(sourceBucket).download(approvedPath);
     if (downloadError) throw downloadError;
     const approvedBinary: BinaryImage = { bytes: new Uint8Array(await approvedBlob.arrayBuffer()), mimeType: mimeTypeFromPath(approvedPath) };
     const visualStyle = typeof generation.resolved_visual_style === "string" ? generation.resolved_visual_style : null;
@@ -134,6 +138,7 @@ export async function POST(request: Request, context: { params: Promise<{ produc
       productName: product.name,
       price,
       visualStyle,
+      sourceKind: useMerchantOriginal ? "merchant_original" : "approved_catalog",
       context: { safetyIdentifier: `aava-${businessId}` },
     });
 
