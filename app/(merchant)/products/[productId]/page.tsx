@@ -85,7 +85,7 @@ type Listing = {
 };
 
 type WorkflowData = {
-  product: { id: string; title: string; category?: string | null; fabric?: string | null; color?: string | null; work?: string | null; occasions?: string[]; status: string; sku?: string | null; ai_confidence?: number | null };
+  product: { id: string; title: string; category?: string | null; fabric?: string | null; color?: string | null; work?: string | null; occasions?: string[]; status: string; sku?: string | null; ai_confidence?: number | null; costPrice?: number | null; sellingPrice?: number | null; positioning?: Positioning | null };
   analysis: Analysis | null;
   pricing: Pricing | null;
   generation: { status?: string | null; requestedVisualStyle?: VisualStyle | null; resolvedVisualStyle?: string | null; error?: string | null };
@@ -188,6 +188,8 @@ export default function ProductWorkflowPage() {
     setWorkflow(result);
     const savedVisualStyle = result.generation?.requestedVisualStyle;
     if (savedVisualStyle && visualStyleOptions.some((option) => option.value === savedVisualStyle)) setVisualStyle(savedVisualStyle);
+    if (result.product.positioning && ["budget", "mid", "premium"].includes(result.product.positioning)) setPositioning(result.product.positioning);
+    if (typeof result.product.costPrice === "number" && result.product.costPrice > 0) setCostPrice(String(result.product.costPrice));
     setDecisions((current) => ({ ...persistedDecisions(result), ...current }));
     if (setNextPhase) {
       if (result.ingestionJob?.status === "failed" || result.analysis?.status === "failed") {

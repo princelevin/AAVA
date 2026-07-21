@@ -236,6 +236,8 @@ test("creates professional listing images from the merchant's real product photo
   assert.match(source, /requested_visual_style: body\.visualStyle/);
   assert.match(source, /status: "pricing"/);
   assert.match(source, /requestedVisualStyle/);
+  assert.match(source, /setPositioning\(result\.product\.positioning\)/);
+  assert.match(source, /setCostPrice\(String\(result\.product\.costPrice\)\)/);
   assert.match(source, /generationAttempts = 2/);
   assert.match(source, /This must not look like a filtered, sharpened or background-blurred phone photo/);
 });
