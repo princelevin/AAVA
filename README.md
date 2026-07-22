@@ -32,6 +32,22 @@ All AI features call the configured OpenAI API. Product, task, approval, analyti
 - Vinext, Vite, Wrangler, and Cloudflare Workers-compatible hosting
 - Zod for structured AI and request validation
 
+## OpenAI models used
+
+Aava uses OpenAI in two distinct ways:
+
+1. **Development-time engineering:** the application was designed, implemented, debugged, and reviewed with OpenAI Codex powered by the **GPT-5 family**. This includes the agentic coding workflow used to build the Next.js application, API routes, Supabase integration, responsive interface, tests, and deployment setup. Codex is a development tool and is not called when a merchant uses the deployed application.
+2. **Runtime product features:** the deployed backend makes real OpenAI API calls using the models below. These are the models that affect API usage and cost during an Aava product workflow.
+
+| Model | How Aava uses it |
+| --- | --- |
+| `gpt-4.1` | Understands merchant photos and English/Telugu context; extracts product facts; generates pricing options, listing copy, natural-language storefront search results, fidelity checks, and growth recommendations |
+| `gpt-image-2` | Recreates the merchant's garment as catalog, lifestyle, and campaign photography while using the original photos as product-identity references |
+| `whisper-1` | Transcribes English or Telugu voice notes without translating Telugu into English; the merchant can edit the transcript before analysis |
+| `sora-2` | Generates the approved product's 8-second, 9:16 Reel with a restrained premium visual direction and soft instrumental audio |
+
+The runtime currently defaults to `gpt-4.1`, not GPT-5 or GPT-5.6. The GPT-5 family was used through Codex to build the project; it should not be described as a production API dependency unless `OPENAI_TEXT_MODEL` or `OPENAI_VISION_MODEL` is deliberately changed and the new model is tested against Aava's structured-output schemas.
+
 ## Product flow
 
 1. The merchant signs in and captures or uploads product photos.
